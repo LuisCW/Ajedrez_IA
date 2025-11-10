@@ -1,0 +1,107 @@
+╔════════════════════════════════════════════════════════════════╗
+║  INSTRUCCIONES PARA SUBIR A GITHUB                            ║
+╚════════════════════════════════════════════════════════════════╝
+
+✅ REPOSITORIO LOCAL YA CREADO
+
+El repositorio Git ya está inicializado con todos los archivos.
+Ahora necesitas crear el repositorio en GitHub y hacer push.
+
+═══════════════════════════════════════════════════════════════
+  PASO 1: CREAR REPOSITORIO EN GITHUB
+═══════════════════════════════════════════════════════════════
+
+1. Ve a: https://github.com/new
+
+2. Completa el formulario:
+   ┌─────────────────────────────────────────────────────────┐
+   │ Repository name: Ajedrez_IA                             │
+   │ Description: ♟️ Ajedrez 3D con IA usando TensorFlow    │
+   │ Visibility: ○ Public  ○ Private                         │
+   │                                                          │
+   │ ☐ Add README.md (NO marques, ya lo tienes)             │
+   │ ☐ Add .gitignore (NO marques, ya lo tienes)            │
+   │ ☐ Choose a license (NO marques, ya tienes MIT)         │
+   └─────────────────────────────────────────────────────────┘
+
+3. Click en "Create repository"
+
+═══════════════════════════════════════════════════════════════
+  PASO 2: CONECTAR Y HACER PUSH
+═══════════════════════════════════════════════════════════════
+
+Después de crear el repositorio, ejecuta estos comandos:
+
+1. Conectar con GitHub:
+   git remote add origin https://github.com/LuisCW/Ajedrez_IA.git
+
+2. Subir el código:
+   git push -u origin main
+
+3. Si pide autenticación, usa tu Personal Access Token:
+   - Ve a: https://github.com/settings/tokens
+   - Genera un token con permisos de "repo"
+   - Úsalo como contraseña al hacer push
+
+═══════════════════════════════════════════════════════════════
+  COMANDOS COMPLETOS (copiar y pegar)
+═══════════════════════════════════════════════════════════════
+
+git remote add origin https://github.com/LuisCW/Ajedrez_IA.git
+git push -u origin main
+
+═══════════════════════════════════════════════════════════════
+  VERIFICACIÓN
+═══════════════════════════════════════════════════════════════
+
+Después del push, verifica:
+✓ Repositorio: https://github.com/LuisCW/Ajedrez_IA
+✓ README.md se muestra correctamente
+✓ 79 archivos subidos
+✓ Badge de Java, Python, TensorFlow visibles
+
+═══════════════════════════════════════════════════════════════
+  ARCHIVOS INCLUIDOS
+═══════════════════════════════════════════════════════════════
+
+✓ README.md completo y profesional
+✓ LICENSE (MIT)
+✓ .gitignore configurado
+✓ Código fuente Java (src/)
+✓ Código Python (ai_chess/)
+✓ Modelos de IA (models/ - 1.6 GB)
+✓ Scripts de deployment
+✓ Configuración Maven (pom.xml)
+
+❌ EXCLUIDOS (según .gitignore):
+✗ Ajedrez_IA_Installer/ (demasiado pesado)
+✗ target/ (archivos compilados)
+✗ .venv/ (entorno virtual Python)
+✗ games_data/*.json (partidas guardadas)
+
+═══════════════════════════════════════════════════════════════
+  NOTAS IMPORTANTES
+═══════════════════════════════════════════════════════════════
+
+📊 TAMAÑO DEL REPOSITORIO:
+   ~1.7 GB (principalmente los modelos .keras)
+
+⚠️ ADVERTENCIA:
+   GitHub tiene límite de 100 MB por archivo.
+   Los modelos son ~24 MB cada uno, así que están OK.
+
+💡 RECOMENDACIÓN:
+   Si GitHub rechaza archivos grandes:
+   - Usa Git LFS (Large File Storage)
+   - O sube modelos a releases después
+
+🎯 ALTERNATIVA (Git LFS):
+   git lfs install
+   git lfs track "*.keras"
+   git add .gitattributes
+   git commit -m "Add LFS tracking"
+   git push
+
+═══════════════════════════════════════════════════════════════
+
+✨ ¡Listo para publicar! ✨
