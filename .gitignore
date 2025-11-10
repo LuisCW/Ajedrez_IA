@@ -1,0 +1,51 @@
+# Instalador completo (muy pesado)
+Ajedrez_IA_Installer/
+Ajedrez_IA_Completo.zip
+
+# Compilación Java
+target/
+dependency-reduced-pom.xml
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+
+# Partidas guardadas
+games_data/*.json
+!games_data/.gitkeep
+
+# Logs
+logs/
+*.log
+
+# IDEs
+.idea/
+.vscode/
+*.iml
+.project
+.classpath
+.settings/
+
+# Sistema
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Checkpoints de modelos durante entrenamiento
+model_checkpoints/
+
+# Archivos temporales
+*.tmp
+*.bak
+*.backup
+
+# AWS
+.aws/
+*.pem
