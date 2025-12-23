@@ -101,28 +101,42 @@ pip install -r requirements.txt
 mvn clean package -DskipTests
 
 # 5. ¡Jugar!
-.\run_ajedrez.bat  # Windows
-./run_ajedrez.sh   # Linux/Mac
+java -jar target/Ajedrez_IA-1.0-SNAPSHOT.jar
+# El servidor Python se inicia automáticamente - no requiere pasos adicionales
 ```
+
+> **Nota**: El JAR ahora inicia automáticamente el servidor Python. Solo necesitas hacer doble clic en el JAR o ejecutar el comando anterior.
 
 ---
 
 ## 🎯 Uso
 
-### Modo Local (Recomendado)
+### Ejecución Directa (Recomendado)
 
-El modo local ejecuta el servidor Python en tu máquina:
+El JAR ahora incluye **auto-inicio del servidor Python**. Simplemente ejecuta:
+
+```bash
+# Windows/Linux/Mac
+java -jar target/Ajedrez_IA-1.0-SNAPSHOT.jar
+```
+
+El juego automáticamente:
+1. ✅ Detecta si Python está instalado
+2. ✅ Inicia el servidor de IA en `localhost:5555`
+3. ✅ Conecta automáticamente
+4. ✅ Cierra el servidor al salir
+
+**No necesitas iniciar manualmente ningún servidor** 🎉
+
+### Script Tradicional (Opcional)
+
+También puedes usar el script tradicional:
 
 ```bash
 # Iniciar servidor y juego automáticamente
-.\run_ajedrez.bat
+.\run_ajedrez.bat  # Windows
+./run_ajedrez.sh   # Linux/Mac
 ```
-
-El script hace:
-1. Activa el entorno virtual Python
-2. Inicia el servidor de IA en `localhost:5555`
-3. Lanza el juego Java
-4. Conecta automáticamente
 
 ### Modo Cloud (AWS Lambda)
 

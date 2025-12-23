@@ -10,6 +10,9 @@ import java.time.Duration;
 import java.util.Properties;
 import org.json.JSONObject;
 import org.json.JSONArray;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 /**
  * Cliente híbrido para comunicarse con la IA de ajedrez
@@ -32,9 +35,11 @@ public class AIClientHybrid {
     private String mode; // "socket" o "lambda"
     private String host;
     private int port;
+    private Process pythonServerProcess; // Proceso del servidor Python
     
     public AIClientHybrid() {
         this.connected = false;
+        this.pythonServerProcess = null;
         loadConfig();
     }
     
@@ -125,8 +130,10 @@ public class AIClientHybrid {
     
     /**
      * Conecta con servidor local Socket
+     * Inicia automáticamente el servidor Python si no está corriendo
      */
     private boolean connectSocket() {
+        // Intentar conectar primero
         try {
             socket = new Socket(host, port);
             out = new PrintWriter(socket.getOutputStream(), true);
@@ -135,12 +142,132 @@ public class AIClientHybrid {
             System.out.println("✓ Conectado con IA en " + host + ":" + port);
             return true;
         } catch (IOException e) {
-            System.err.println("✗ Error conectando con IA: " + e.getMessage());
-            System.err.println("  Asegúrate de que el servidor Python está corriendo:");
-            System.err.println("  python main_ai.py server");
+            System.out.println("⚠️  Servidor Python no encontrado. Iniciando automáticamente...");
+            
+            // Intentar iniciar el servidor Python
+            if (startPythonServer()) {
+                // Esperar a que el servidor esté listo (TensorFlow puede tardar hasta 30s en cargar)
+                System.out.println("   Esperando que el servidor inicie...");
+                System.out.println("   (Puede tardar hasta 30 segundos debido a la carga de TensorFlow)");
+                
+                for (int i = 0; i < 30; i++) {
+                    try {
+                        Thread.sleep(1000); // Esperar 1 segundo
+                        
+                        // Verificar si el proceso murió
+                        if (pythonServerProcess != null && !pythonServerProcess.isAlive()) {
+                            System.err.println("✗ El proceso del servidor Python se detuvo inesperadamente");
+                            break;
+                        }
+                        
+                        // Intentar conectar
+                        socket = new Socket(host, port);
+                        out = new PrintWriter(socket.getOutputStream(), true);
+                        in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+                        connected = true;
+                        System.out.println("✓ Servidor Python iniciado y conectado en " + host + ":" + port);
+                        return true;
+                    } catch (IOException ex) {
+                        // Mostrar progreso cada 5 segundos
+                        if ((i + 1) % 5 == 0) {
+                            System.out.println("   ... esperando (" + (i + 1) + "s)");
+                        }
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            
+            System.err.println("✗ Error: No se pudo iniciar el servidor Python automáticamente");
+            System.err.println("  Solución manual:");
+            System.err.println("  1. Abre una terminal");
+            System.err.println("  2. Ejecuta: python main_ai.py server");
+            System.err.println("  3. O usa: run_ajedrez.bat");
             connected = false;
             return false;
         }
+    }
+    
+    /**
+     * Inicia el servidor Python automáticamente
+     */
+    private boolean startPythonServer() {
+        try {
+            // Detectar el directorio de trabajo
+            String workingDir = System.getProperty("user.dir");
+            
+            // Buscar Python (intentar varias ubicaciones comunes)
+            String pythonCmd = findPythonCommand();
+            if (pythonCmd == null) {
+                System.err.println("✗ Python no encontrado en el sistema");
+                return false;
+            }
+            
+            // Verificar que main_ai.py existe
+            Path mainAiPath = Paths.get(workingDir, "main_ai.py");
+            if (!Files.exists(mainAiPath)) {
+                System.err.println("✗ main_ai.py no encontrado en: " + workingDir);
+                return false;
+            }
+            
+            System.out.println("   Usando Python: " + pythonCmd);
+            System.out.println("   Directorio: " + workingDir);
+            
+            // Crear el comando para iniciar el servidor
+            ProcessBuilder pb = new ProcessBuilder(pythonCmd, "main_ai.py", "server");
+            pb.directory(new File(workingDir));
+            pb.redirectErrorStream(true);
+            
+            // Iniciar el proceso
+            pythonServerProcess = pb.start();
+            
+            System.out.println("✓ Servidor Python iniciado (PID: " + pythonServerProcess.pid() + ")");
+            
+            // Agregar shutdown hook para cerrar el servidor cuando se cierra el juego
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                if (pythonServerProcess != null && pythonServerProcess.isAlive()) {
+                    System.out.println("Cerrando servidor Python...");
+                    pythonServerProcess.destroy();
+                }
+            }));
+            
+            return true;
+        } catch (Exception e) {
+            System.err.println("✗ Error al iniciar servidor Python: " + e.getMessage());
+            return false;
+        }
+    }
+    
+    /**
+     * Busca el comando Python en el sistema
+     */
+    private String findPythonCommand() {
+        // Lista de comandos Python comunes
+        String[] pythonCommands = {
+            "python",      // Python en PATH
+            "python3",     // Python 3 en Linux/Mac
+            "py",          // Python Launcher en Windows
+            ".venv\\Scripts\\python.exe",  // Virtual environment local
+            "python\\python.exe"  // Python embebido (para distribución)
+        };
+        
+        for (String cmd : pythonCommands) {
+            try {
+                // Intentar ejecutar python --version
+                ProcessBuilder pb = new ProcessBuilder(cmd, "--version");
+                Process process = pb.start();
+                int exitCode = process.waitFor();
+                
+                if (exitCode == 0) {
+                    return cmd; // Encontrado
+                }
+            } catch (Exception e) {
+                // Este comando no funciona, probar el siguiente
+            }
+        }
+        
+        return null; // No se encontró Python
     }
     
     /**
@@ -444,6 +571,25 @@ public class AIClientHybrid {
             int toRow = 8 - to[0];
             
             return "" + fromCol + fromRow + toCol + toRow;
+        }
+    }
+    
+    /**
+     * Cierra la conexión y el servidor Python si fue iniciado automáticamente
+     */
+    public void shutdown() {
+        try {
+            if (socket != null && !socket.isClosed()) {
+                socket.close();
+            }
+            
+            if (pythonServerProcess != null && pythonServerProcess.isAlive()) {
+                System.out.println("Cerrando servidor Python automático...");
+                pythonServerProcess.destroy();
+                pythonServerProcess.waitFor();
+            }
+        } catch (Exception e) {
+            System.err.println("Error al cerrar recursos: " + e.getMessage());
         }
     }
 }

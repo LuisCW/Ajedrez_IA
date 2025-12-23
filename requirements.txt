@@ -1,0 +1,9 @@
+# Ajedrez_IA - Dependencias Python
+# Python 3.9+ requerido
+
+# Deep Learning
+tensorflow==2.15.0
+numpy>=1.24.0,<2.0.0
+
+# Utilidades
+python-chess==1.999
