@@ -7,7 +7,7 @@ RESOLUCION="${RESOLUCION:-1600x900}"
 
 # 1. Pantalla virtual y gestor de ventanas
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
-Xvfb :1 -screen 0 "${RESOLUCION}x24" -nolisten tcp &
+Xvfb :1 -screen 0 "${RESOLUCION}x24" -nolisten tcp >/dev/null 2>&1 &
 for _ in $(seq 1 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
 fluxbox >/dev/null 2>&1 &
 

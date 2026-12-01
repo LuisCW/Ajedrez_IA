@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Construir la imagen
         run: docker compose build
@@ -54,7 +54,7 @@ jobs:
       - name: Capturas del menú y del tablero 3D
         run: |
           command -v convert >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick; }
-          docker exec ajedrez-ia sh -c 'apt-get update -qq && apt-get install -y -qq xdotool >/dev/null'
+          docker exec ajedrez-ia sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends xdotool x11-apps >/dev/null'
           captura() {
             docker exec ajedrez-ia sh -c "xwd -root -silent -display :1 > /tmp/$1.xwd"
             docker cp ajedrez-ia:/tmp/$1.xwd . && convert $1.xwd $1.png
@@ -73,7 +73,7 @@ jobs:
           docker exec ajedrez-ia cat logs/ai_server.log > ai_server.log 2>&1 || true
           tail -n 80 compose.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: capturas-y-registros
