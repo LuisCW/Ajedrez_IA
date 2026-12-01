@@ -9,12 +9,15 @@ RUN mvn -q -B dependency:go-offline
 COPY src ./src
 RUN mvn -q -B package -DskipTests
 # La biblioteca nativa de LWJGL 2 (de 2015) pide la versión de símbolo SUNWprivate_1.1 de
-# libjawt, que Java 21 ya no publica en Linux. Se quita ese requisito; la función sigue existiendo.
-RUN apt-get update && apt-get install -y --no-install-recommends patchelf \
+# libjawt, que Java 21 ya no publica en Linux: sin parche, el lienzo 3D no arranca.
+# Se quita la versión del símbolo y se marca el requisito como débil; la función sigue existiendo.
+COPY docker/parchear_lwjgl.py /tmp/
+RUN apt-get update && apt-get install -y --no-install-recommends patchelf python3 \
     && rm -rf /var/lib/apt/lists/* \
     && cd target \
     && jar xf Ajedrez_IA-1.0-SNAPSHOT.jar liblwjgl64.so \
     && patchelf --clear-symbol-version JAWT_GetAWT liblwjgl64.so \
+    && python3 /tmp/parchear_lwjgl.py liblwjgl64.so \
     && jar uf Ajedrez_IA-1.0-SNAPSHOT.jar liblwjgl64.so
 
 # ---------- 2. Imagen final ----------
