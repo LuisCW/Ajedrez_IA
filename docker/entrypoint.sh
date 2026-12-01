@@ -34,6 +34,7 @@ echo "============================================================"
 
 # 4. El juego. Si se cierra la ventana, vuelve a abrirse el menú.
 while true; do
-    java ${JAVA_OPTS:-} -jar Ajedrez_IA.jar
+    # /opt/glx-lwjgl: intermediario de libGL que necesita LWJGL 2 con la Mesa actual
+    LD_LIBRARY_PATH="/opt/glx-lwjgl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" java ${JAVA_OPTS:-} -jar Ajedrez_IA.jar
     sleep 1
 done

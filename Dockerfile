@@ -11,9 +11,12 @@ RUN mvn -q -B package -DskipTests
 # La biblioteca nativa de LWJGL 2 (de 2015) pide la versión de símbolo SUNWprivate_1.1 de
 # libjawt, que Java 21 ya no publica en Linux: sin parche, el lienzo 3D no arranca.
 # Se quita la versión del símbolo y se marca el requisito como débil; la función sigue existiendo.
-COPY docker/parchear_lwjgl.py /tmp/
-RUN apt-get update && apt-get install -y --no-install-recommends patchelf python3 \
+# Además se compila un intermediario de libGL que corrige la búsqueda de configuraciones GLX
+# que hace LWJGL al crear el Pbuffer del lienzo (ver docker/glx_lwjgl_shim.c).
+COPY docker/parchear_lwjgl.py docker/glx_lwjgl_shim.c /tmp/
+RUN apt-get update && apt-get install -y --no-install-recommends patchelf python3 gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/* \
+    && gcc -shared -fPIC -O2 -o /build/libGL.so.1 /tmp/glx_lwjgl_shim.c -ldl \
     && cd target \
     && jar xf Ajedrez_IA-1.0-SNAPSHOT.jar liblwjgl64.so \
     && patchelf --clear-symbol-version JAWT_GetAWT liblwjgl64.so \
@@ -54,6 +57,7 @@ COPY ai_chess ./ai_chess
 COPY models/chess_human_base.pt ./models/
 COPY data/replay.npz ./data/
 COPY --from=compilacion /build/target/Ajedrez_IA-1.0-SNAPSHOT.jar ./Ajedrez_IA.jar
+COPY --from=compilacion /build/libGL.so.1 /opt/glx-lwjgl/libGL.so.1
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p games_data logs
 

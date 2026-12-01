@@ -66,6 +66,13 @@ jobs:
           captura tablero
           docker exec ajedrez-ia sh -c 'ps aux | grep -c "[A]jedrez_IA.jar"'
 
+      - name: Comprobar que el tablero 3D arrancó (OpenGL)
+        run: |
+          if docker logs ajedrez-ia 2>&1 | grep -E "Failed to initialize OpenGL|UnsatisfiedLinkError"; then
+            echo "El lienzo 3D no pudo arrancar"; exit 1
+          fi
+          docker logs ajedrez-ia 2>&1 | grep -iE "Renderer|OpenGL Version|Adapter" | head -5 || true
+
       - name: Registros
         if: always()
         run: |
