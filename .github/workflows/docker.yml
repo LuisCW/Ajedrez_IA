@@ -60,8 +60,8 @@ jobs:
             docker cp ajedrez-ia:/tmp/$1.xwd . && convert $1.xwd $1.png
           }
           captura menu
-          # Enter = botón "Jugar" del menú
-          docker exec ajedrez-ia sh -c 'xdotool search --onlyvisible --class java windowactivate --sync 2>/dev/null; xdotool key Return'
+          # Clic en el botón "Jugar" del menú (centrado en la pantalla de 1600x900)
+          docker exec ajedrez-ia sh -c 'xdotool mousemove 924 733 click 1'
           sleep 40
           captura tablero
           docker exec ajedrez-ia sh -c 'ps aux | grep -c "[A]jedrez_IA.jar"'

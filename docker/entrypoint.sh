@@ -10,6 +10,8 @@ rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 Xvfb :1 -screen 0 "${RESOLUCION}x24" -nolisten tcp >/dev/null 2>&1 &
 for _ in $(seq 1 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
 fluxbox >/dev/null 2>&1 &
+# fluxbox puede mostrar avisos con xmessage al arrancar: se cierran para que no tapen el juego
+( sleep 3; pkill -x xmessage ) >/dev/null 2>&1 &
 
 # 2. Acceso por VNC y por el navegador (noVNC)
 if [ -n "${VNC_PASSWORD:-}" ]; then

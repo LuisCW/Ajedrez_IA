@@ -22,10 +22,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-venv \
         xvfb x11-utils x11-xserver-utils fluxbox x11vnc novnc python3-websockify \
         libgl1 libgl1-mesa-dri libglu1-mesa libxrandr2 libxxf86vm1 libxcursor1 libxi6 \
-        libxtst6 libxrender1 libxext6 libasound2t64 fontconfig fonts-dejavu-core \
+        libxtst6 libxrender1 libxext6 libasound2t64 fontconfig fonts-dejavu-core procps \
     && rm -rf /var/lib/apt/lists/* \
     && printf '<meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=1&resize=scale&reconnect=1">\n' \
-        > /usr/share/novnc/index.html
+        > /usr/share/novnc/index.html \
+    && mkdir -p /root/.fluxbox \
+    && printf 'background: flat\nbackground.color: #101418\n' > /root/.fluxbox/overlay
 
 WORKDIR /app
 
