@@ -140,7 +140,7 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     private boolean modoVsJugador = true;
     private String resolucion = "1024x768";
     
-    // IA de TensorFlow
+    // IA (servidor PyTorch en Python, por socket)
     private AIGameManager aiGameManager;
     private boolean playingAgainstAI = false;
     private AIDifficultyLevel aiDifficulty = AIDifficultyLevel.MEDIO;

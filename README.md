@@ -8,7 +8,7 @@
 ![Docker](https://img.shields.io/badge/Docker-listo-2496ED?style=for-the-badge&logo=docker)
 ![License](https://img.shields.io/badge/Licencia-MIT-green?style=for-the-badge)
 
-**Juego de ajedrez 3D con una red neuronal entrenada con partidas reales de Lichess que imita a jugadores de distintos niveles de Elo y aprende de cada partida contra ti.**
+**Juego de ajedrez 3D (Java) con una red neuronal en PyTorch, entrenada con partidas reales de Lichess, que imita a jugadores de distintos niveles de Elo y aprende de cada partida contra ti.**
 
 📄 [Artículo del proyecto (PDF)](docs/Articulo_Ajedrez_IA.pdf) · 🐳 [Ejecutar con Docker](#-ejecutar-con-docker-recomendado) · 🔁 [Reproducir los resultados](#-reproducir-los-resultados-del-artículo)
 
@@ -26,6 +26,7 @@
 - [Reproducir los resultados del artículo](#-reproducir-los-resultados-del-artículo)
 - [Estructura del proyecto](#-estructura-del-proyecto)
 - [Protocolo del servidor de IA](#-protocolo-del-servidor-de-ia)
+- [Tecnologías](#-tecnologías)
 - [Autores](#-autores)
 
 ---
@@ -35,7 +36,7 @@
 Los motores de ajedrez clásicos juegan para ganar, y "bajarles el nivel" con jugadas al azar produce errores que ningún humano cometería. Este proyecto entrena **una sola red** que recibe la posición **y el Elo que debe imitar**: pedirle "juega como un 900" o "como un 2000" produce las jugadas, y los errores, típicos de ese nivel.
 
 - **Juego 3D** en Java (JMonkeyEngine): reglas completas (enroque, al paso, promoción, tablas), reloj, historial de jugadas y piezas modeladas en 3D.
-- **IA en Python (PyTorch)**: red residual condicionada por Elo, entrenada con más de 30 millones de posiciones de Lichess en una GPU gratuita de Google Colab.
+- **IA en Python con PyTorch**: red residual condicionada por Elo, entrenada con más de 30 millones de posiciones de Lichess en una GPU gratuita de Google Colab. PyTorch se usa para la red, el entrenamiento, la evaluación y para elegir cada jugada durante la partida.
 - **Estima tu nivel** a partir de tus jugadas y lo guarda en tu perfil.
 - **Aprende tras cada partida**: tus jugadas, etiquetadas con tu Elo estimado, afinan la red sin olvidar lo aprendido de Lichess; el nivel *Personalizado* aprende además tu estilo.
 - **PostgreSQL** (opcional) guarda partidas, jugadas, la evolución de tu Elo y cada ajuste de la red.
@@ -128,12 +129,13 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 
+# Para ejecutar la IA
+python main_ai.py server
+
 # Juego (Java)
 mvn clean package -DskipTests
 java -jar target/Ajedrez_IA-1.0-SNAPSHOT.jar
 ```
-
-El juego arranca solo el servidor de IA con el Python de `.venv` (en Windows también sirve `run_ajedrez.bat`). Para lanzarlo a mano: `python main_ai.py server`.
 
 **PostgreSQL (opcional).** Sin base de datos todo funciona igual y las partidas se guardan en `games_data/`. Para activarla:
 
@@ -148,6 +150,8 @@ python main_ai.py db migrate    # importa lo que ya hubiera en games_data/
 ---
 
 ## 🧠 Cómo funciona la IA
+
+La red neuronal está implementada en **PyTorch** (`ai_chess/model.py`), igual que el entrenamiento (`train.py`), la elección de jugadas (`engine.py`) y el aprendizaje tras cada partida (`online_learner.py`). El juego Java no ejecuta la red: le pide cada jugada al servidor de IA en Python por un socket local.
 
 ```
 posición: 20 planos de 8×8 ──► convolución 3×3 ──► 8 bloques residuales ──┬──► política: 64×64 = 4096 jugadas
@@ -262,6 +266,20 @@ Socket TCP en `localhost:5555`, un JSON por línea. Coordenadas del juego: fila 
 ```
 
 Otros comandos: `ping`, `start_game`, `record_move`, `end_game`, `change_difficulty`, `evaluate_position`, `shutdown`. El registro del servidor está en `logs/ai_server.log`.
+
+---
+
+## 🧰 Tecnologías
+
+| Parte | Tecnología |
+|---|---|
+| Red neuronal, entrenamiento e inferencia | **PyTorch 2** (CPU en el PC; GPU T4 en Google Colab, con precisión mixta) |
+| Reglas, jugadas legales y lectura de PGN | python-chess, NumPy, zstandard (archivos `.pgn.zst` de Lichess) |
+| Juego 3D | Java 21, JMonkeyEngine 3.5.2, Swing + FlatLaf, Maven |
+| Datos | PostgreSQL 16 con psycopg 3 (opcional) |
+| Despliegue | Docker y Docker Compose (Xvfb + noVNC para jugar desde el navegador) |
+
+> **Nota.** Las primeras versiones del proyecto usaban TensorFlow, con un modelo sin entrenar por nivel. Se reemplazó por completo por PyTorch y una sola red condicionada por Elo; el código de TensorFlow ya no forma parte del proyecto (solo queda en el historial de git).
 
 ---
 
