@@ -36,6 +36,8 @@ public class AIClientHybrid {
     private String host;
     private int port;
     private static Process pythonServerProcess; // Proceso del servidor Python (compartido entre partidas)
+    /** Tiempo máximo que se espera a que el servidor de IA cargue PyTorch y el modelo */
+    private static final int SEGUNDOS_ESPERA_SERVIDOR = 120;
 
     public AIClientHybrid() {
         this.connected = false;
@@ -143,12 +145,13 @@ public class AIClientHybrid {
         } catch (IOException e) {
             System.out.println("⚠️  Servidor Python no encontrado. Iniciando automáticamente...");
             
-            // Intentar iniciar el servidor Python
-            if (startPythonServer()) {
-                // Esperar a que el servidor esté listo (cargar PyTorch y el modelo tarda unos segundos)
-                System.out.println("   Esperando que el servidor inicie...");
-                
-                for (int i = 0; i < 30; i++) {
+            // Si ya hay un servidor arrancando (intento anterior), se espera a ese en lugar de lanzar otro
+            boolean yaArrancando = pythonServerProcess != null && pythonServerProcess.isAlive();
+            if (yaArrancando || startPythonServer()) {
+                // Cargar PyTorch y el modelo puede tardar más de 30 s en frío en un portátil
+                System.out.println("   Esperando que el servidor inicie (puede tardar hasta un par de minutos)...");
+
+                for (int i = 0; i < SEGUNDOS_ESPERA_SERVIDOR; i++) {
                     try {
                         Thread.sleep(1000); // Esperar 1 segundo
                         

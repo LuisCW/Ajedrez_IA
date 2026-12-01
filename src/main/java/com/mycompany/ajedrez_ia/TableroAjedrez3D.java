@@ -147,6 +147,8 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     private boolean aiPlaysWhite = false;
     private String playerName = "Jugador";
     private boolean aiMoving = false;
+    /** true mientras se arranca o se conecta el servidor de IA (cargar PyTorch puede tardar ~30 s) */
+    private volatile boolean conectandoIA = false;
     private String promocionIA = null;          // pieza que elige la IA al coronar
     private volatile boolean finPartidaNotificado = false;
     private boolean jugadorVistaDesdeNegras = false;
@@ -1830,15 +1832,18 @@ if (piezaMovida.getTipo().equals("peon")) {
         return null;
     }
 
-    private void iniciarConexionIA() {
+    private synchronized void iniciarConexionIA() {
+        if (conectandoIA) {
+            return;   // ya hay una conexión en curso: no arrancar otra (ni otro servidor Python)
+        }
+        conectandoIA = true;
+        actualizarUIOverlay();
         new Thread(() -> {
             try {
-                System.out.println("[TableroAjedrez3D] Esperando que el servidor de IA esté listo...");
-                Thread.sleep(3000);
-
+                // Cada intento espera hasta 2 minutos a que el servidor cargue PyTorch y el modelo
                 int intentos = 0;
                 boolean conectado = false;
-                while (!conectado && intentos < 10) {
+                while (!conectado && intentos < 3) {
                     System.out.println("[TableroAjedrez3D] Conectando con servidor de IA... (intento " + (intentos+1) + ")");
                     aiGameManager = new AIGameManager(playerName);
                     conectado = aiGameManager.startNewGame(aiDifficulty, aiPlaysWhite);
@@ -1847,23 +1852,24 @@ if (piezaMovida.getTipo().equals("peon")) {
                     }
                     intentos++;
                 }
-                
+                conectandoIA = false;
+
                 if (!conectado) {
                     System.err.println("✗ No se pudo conectar con el servidor de IA tras " + intentos + " intentos");
-                    System.err.println("Asegúrate de que el servidor Python esté ejecutándose:");
-                    System.err.println("  python main_ai.py server");
+                    System.err.println("Revisa logs/ai_server_console.log o arráncalo a mano:");
+                    System.err.println("  .venv\\Scripts\\python.exe main_ai.py server");
                     playingAgainstAI = false;
+                    actualizarUIOverlay();
                     return;
                 }
 
                 System.out.println("✓ Conectado con IA en 127.0.0.1:5555");
                 System.out.println("✓ Listo para jugar contra IA nivel: " + aiDifficulty.getDisplayName());
+                actualizarUIOverlay();
 
-                if (aiPlaysWhite && turnoBlancas) {
-                    System.out.println("╔═══════════════════════════════════════╗");
-                    System.out.println("║  LA IA INICIARÁ CON PIEZAS BLANCAS... ║");
-                    System.out.println("╚═══════════════════════════════════════╝");
-                    Thread.sleep(1500);
+                // Si le toca a la IA (empieza con blancas, o el jugador movió mientras cargaba), juega ya
+                if (esTurnoIA()) {
+                    Thread.sleep(500);
                     solicitarMovimientoIA();
                 }
             } catch (InterruptedException e) {
@@ -1872,6 +1878,8 @@ if (piezaMovida.getTipo().equals("peon")) {
                 System.err.println("Error al conectar con la IA: " + e.getMessage());
                 e.printStackTrace();
                 playingAgainstAI = false;
+            } finally {
+                conectandoIA = false;
             }
         }, "AI-Connection-Thread").start();
     }
@@ -1892,24 +1900,15 @@ if (piezaMovida.getTipo().equals("peon")) {
 
         System.out.println("[TableroAjedrez3D] === SOLICITANDO MOVIMIENTO A LA IA ===");
 
+        if (aiGameManager == null || !aiGameManager.isConnected()) {
+            // La IA todavía está cargando: en cuanto se conecte, iniciarConexionIA() pide la jugada
+            System.out.println("[TableroAjedrez3D] >>> La IA aún está cargando; jugará en cuanto esté lista");
+            iniciarConexionIA();
+            return;
+        }
+
         new Thread(() -> {
             try {
-                int intentos = 0;
-                while ((aiGameManager == null || !aiGameManager.isConnected()) && intentos < 30) {
-                    if (intentos == 0) {
-                        System.out.println("[TableroAjedrez3D] >>> Esperando a que la conexión con IA esté lista...");
-                    }
-                    if (aiGameManager == null) {
-                        iniciarConexionIA();
-                    }
-                    Thread.sleep(200);
-                    intentos++;
-                }
-                
-                if (aiGameManager == null || !aiGameManager.isConnected()) {
-                    System.err.println("⌧ No se puede solicitar movimiento: IA no conectada");
-                    return;
-                }
 
                 String fen = generarFENCompleto();
                 List<AIGameManager.Move> legalMoves = generarMovimientosLegales();
@@ -2115,6 +2114,9 @@ if (piezaMovida.getTipo().equals("peon")) {
         } else if (reyEnJaque) {
             alerta = true;
             estado = "¡Jaque a las " + (turno ? "blancas" : "negras") + "!";
+        } else if (playingAgainstAI && conectandoIA) {
+            alerta = false;
+            estado = "Cargando la IA… (puede tardar ~30 s)";
         } else if (playingAgainstAI && esTurnoIA()) {
             alerta = false;
             estado = "La IA está pensando…";
