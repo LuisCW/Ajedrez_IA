@@ -1,0 +1,45 @@
+# docker compose up --build   ->   abre http://localhost:6080 en el navegador
+services:
+  ajedrez:
+    build: .
+    image: ajedrez-ia
+    container_name: ajedrez-ia
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # PostgreSQL guarda partidas, jugadas, Elo estimado y cada ajuste de la red
+      DATABASE_URL: postgresql://ajedrez:${POSTGRES_PASSWORD:-ajedrez}@db:5432/ajedrez_ia
+      RESOLUCION: ${RESOLUCION:-1600x900}
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+      # Dibujo por software: sin antialiasing y con tope de 30 imágenes por segundo
+      JAVA_OPTS: ${JAVA_OPTS:--Dajedrez.msaa=0 -Dajedrez.fps=30}
+    ports:
+      - "127.0.0.1:6080:6080"   # navegador (noVNC)
+      - "127.0.0.1:5900:5900"   # cliente VNC (opcional)
+    volumes:
+      - modelos:/app/models          # modelo base + lo aprendido de tus partidas
+      - partidas:/app/games_data     # partidas y perfiles (respaldo en archivos)
+    shm_size: 512m
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    container_name: ajedrez-ia-db
+    environment:
+      POSTGRES_USER: ajedrez
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ajedrez}
+      POSTGRES_DB: ajedrez_ia
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ajedrez -d ajedrez_ia"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  modelos:
+  partidas:
+  postgres:

@@ -3,190 +3,169 @@ package com.mycompany.ajedrez_ia;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
+/**
+ * Interfaz de la partida: el tablero 3D a la izquierda y una barra lateral con
+ * los jugadores, relojes, piezas capturadas, estado e historial de jugadas.
+ *
+ * Todos los paneles son opacos y no se superponen al lienzo 3D: mezclar paneles
+ * translúcidos de Swing con el lienzo nativo de jMonkeyEngine dejaba restos de
+ * texto en pantalla.
+ */
 public class Ajedrez3DOverlayUI extends JPanel {
-    private TableroAjedrez3D tablero;
-    private JLabel turnoLabel;
-    private JLabel blancasTimerLabel;
-    private JLabel negrasTimerLabel;
-    private JLabel blancasInfoLabel;
-    private JLabel negrasInfoLabel;
-    private JLabel capturadasLabel;
-    private JButton menuButton;
-    private JPanel barraSuperior, panelTurno, panelJugador1, panelJugador2, barraInferior;
+
+    // Paleta
+    static final Color FONDO = new Color(18, 21, 27);
+    static final Color FONDO_TARJETA = new Color(28, 33, 42);
+    static final Color FONDO_TARJETA_ACTIVA = new Color(38, 45, 58);
+    static final Color BORDE = new Color(48, 56, 70);
+    static final Color ACENTO = new Color(226, 180, 86);
+    static final Color TEXTO = new Color(236, 238, 242);
+    static final Color TEXTO_SECUNDARIO = new Color(148, 158, 174);
+    static final Color ALERTA = new Color(238, 96, 88);
+
+    private static final int ANCHO_LATERAL = 320;
+    private static final String FUENTE = "Segoe UI";
+    private static final String FUENTE_SIMBOLOS = "Segoe UI Symbol";
+    private static final List<String> ORDEN_PIEZAS = Arrays.asList("dama", "torre", "alfil", "caballo", "peon");
+
+    private final TableroAjedrez3D tablero;
     private java.awt.Canvas tableroCanvas;
 
-    private final Color fondoPanel = new Color(34, 40, 49, 230);
-    private final Color fondoPanelClaro = new Color(57, 62, 70, 220);
-    private final Color textoPrincipal = new Color(255, 255, 255);
-    private final Color textoAcento = new Color(0, 230, 118);
-    private final Color textoSecundario = new Color(200, 220, 255);
+    private final TarjetaJugador tarjetaBlancas = new TarjetaJugador(true);
+    private final TarjetaJugador tarjetaNegras = new TarjetaJugador(false);
+    private final JPanel huecoSuperior = new JPanel(new BorderLayout());
+    private final JPanel huecoInferior = new JPanel(new BorderLayout());
+    private Boolean negrasAbajoActual = null;
+
+    private final JLabel estadoLabel = new JLabel("Juegan las blancas", JLabel.CENTER);
+    private final DefaultListModel<String[]> modeloHistorial = new DefaultListModel<>();
+    private final JList<String[]> listaHistorial = new JList<>(modeloHistorial);
+    private int jugadasMostradas = 0;
+    private JButton menuButton;
 
     public Ajedrez3DOverlayUI(TableroAjedrez3D tablero) {
         this.tablero = tablero;
         setLayout(new BorderLayout());
-        setOpaque(false);
-        setBackground(new Color(0,0,0,0));
+        setOpaque(true);
+        setBackground(FONDO);
 
-        crearBarraSuperior();
-        crearPanelCentral();
-        crearBarraInferior();
+        add(crearPanelTablero(), BorderLayout.CENTER);
+        add(crearBarraLateral(), BorderLayout.EAST);
         configurarInputs();
     }
 
-    private void crearBarraSuperior() {
-        barraSuperior = new JPanel(new BorderLayout());
-        barraSuperior.setOpaque(true);
-        barraSuperior.setBackground(fondoPanel);
-        barraSuperior.setBorder(new EmptyBorder(8, 15, 8, 15));
-        
-        menuButton = new JButton("Menú");
-        menuButton.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        menuButton.setBackground(fondoPanelClaro);
-        menuButton.setForeground(textoAcento);
-        menuButton.setFocusPainted(false);
-        menuButton.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(textoAcento, 2, true),
-            new EmptyBorder(5, 15, 5, 15)
-        ));
-        barraSuperior.add(menuButton, BorderLayout.EAST);
-        add(barraSuperior, BorderLayout.NORTH);
-    }
+    // ------------------------------------------------------------------
+    // Construcción
+    // ------------------------------------------------------------------
 
-    private void crearPanelCentral() {
-        JLayeredPane panelCentral = new JLayeredPane();
-        panelCentral.setOpaque(false);
-
-        // Obtener canvas del tablero
+    private JPanel crearPanelTablero() {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBackground(Color.BLACK);
         try {
             com.jme3.system.JmeCanvasContext ctx = (com.jme3.system.JmeCanvasContext) tablero.getContext();
-            this.tableroCanvas = ctx.getCanvas();
-            if (this.tableroCanvas != null) {
-    // Evitar que AWT haga repaints automáticos que interfieran con JME
-    try {
-        this.tableroCanvas.setIgnoreRepaint(true);
-    } catch (Throwable t) {
-        // por si una versión no admite setIgnoreRepaint
-    }
-
-    // Asegurar que el canvas sea visible y reciba focus si hace falta
-    this.tableroCanvas.setFocusable(true);
-    this.tableroCanvas.setVisible(true);
-
-    // Forzar un fondo sólido del panel contenedor para que Swing no "vea" el escritorio/ventana
-    panelCentral.setOpaque(true);
-    panelCentral.setBackground(Color.DARK_GRAY); // o negro, o el color que quieras para borde
-
-    // Agregar el canvas y forzar setBounds inicial (si panelCentral ya tiene tamaño conocido, si no,
-    // componentResized lo ajustará)
-    panelCentral.add(this.tableroCanvas, JLayeredPane.DEFAULT_LAYER);
-    this.tableroCanvas.setBounds(0, 0, panelCentral.getWidth(), panelCentral.getHeight());
-}
+            tableroCanvas = ctx.getCanvas();
+            if (tableroCanvas != null) {
+                tableroCanvas.setIgnoreRepaint(true);
+                tableroCanvas.setFocusable(true);
+                tableroCanvas.setMinimumSize(new Dimension(320, 240));
+                panel.add(tableroCanvas, BorderLayout.CENTER);
+            }
         } catch (Exception ex) {
             ex.printStackTrace();
         }
+        return panel;
+    }
 
-        // Panel de turno
-        panelTurno = new JPanel(new BorderLayout());
-        panelTurno.setOpaque(true);
-        panelTurno.setBackground(fondoPanel);
-        panelTurno.setBorder(new EmptyBorder(12, 15, 12, 15));
-        
-        turnoLabel = new JLabel("TURNO: BLANCAS", JLabel.CENTER);
-        turnoLabel.setFont(new Font("Segoe UI", Font.BOLD, 22));
-        turnoLabel.setForeground(textoAcento);
-        panelTurno.add(turnoLabel, BorderLayout.CENTER);
-        panelTurno.setBounds(30, 30, 260, 70);
-        panelCentral.add(panelTurno, JLayeredPane.PALETTE_LAYER);
+    private JPanel crearBarraLateral() {
+        JPanel lateral = new JPanel(new BorderLayout(0, 12));
+        lateral.setBackground(FONDO);
+        lateral.setPreferredSize(new Dimension(ANCHO_LATERAL, 10));
+        lateral.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 1, 0, 0, BORDE),
+                new EmptyBorder(14, 14, 14, 14)));
 
-        // Panel jugador 1
-        panelJugador1 = new JPanel();
-        panelJugador1.setLayout(new BoxLayout(panelJugador1, BoxLayout.Y_AXIS));
-        panelJugador1.setOpaque(true);
-        panelJugador1.setBackground(fondoPanelClaro);
-        panelJugador1.setBorder(new EmptyBorder(10, 12, 10, 12));
-        
-        JPanel fila1 = new JPanel(new BorderLayout());
-        fila1.setOpaque(false);
-        JLabel jugador1Titulo = new JLabel("Jugador 1", JLabel.LEFT);
-        jugador1Titulo.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        jugador1Titulo.setForeground(textoAcento);
-        blancasTimerLabel = new JLabel("10:00", JLabel.RIGHT);
-        blancasTimerLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        blancasTimerLabel.setForeground(textoPrincipal);
-        fila1.add(jugador1Titulo, BorderLayout.WEST);
-        fila1.add(blancasTimerLabel, BorderLayout.EAST);
-        panelJugador1.add(fila1);
-        
-        blancasInfoLabel = new JLabel("Blancas", JLabel.LEFT);
-        blancasInfoLabel.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        blancasInfoLabel.setForeground(textoSecundario);
-        blancasInfoLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        panelJugador1.add(blancasInfoLabel);
-        panelJugador1.setBounds(620, 30, 250, 80);
-        panelCentral.add(panelJugador1, JLayeredPane.PALETTE_LAYER);
+        // Cabecera
+        JPanel cabecera = new JPanel(new BorderLayout());
+        cabecera.setOpaque(false);
+        JLabel titulo = new JLabel("♞  Ajedrez 3D");
+        titulo.setFont(new Font(FUENTE_SIMBOLOS, Font.BOLD, 19));
+        titulo.setForeground(ACENTO);
+        menuButton = new BotonPlano("Menú", false);
+        menuButton.setPreferredSize(new Dimension(84, 34));
+        cabecera.add(titulo, BorderLayout.WEST);
+        cabecera.add(menuButton, BorderLayout.EAST);
 
-        // Panel jugador 2
-        panelJugador2 = new JPanel();
-        panelJugador2.setLayout(new BoxLayout(panelJugador2, BoxLayout.Y_AXIS));
-        panelJugador2.setOpaque(true);
-        panelJugador2.setBackground(fondoPanelClaro);
-        panelJugador2.setBorder(new EmptyBorder(10, 12, 10, 12));
-        
-        JPanel fila2 = new JPanel(new BorderLayout());
-        fila2.setOpaque(false);
-        JLabel jugador2Titulo = new JLabel("Jugador 2", JLabel.LEFT);
-        jugador2Titulo.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        jugador2Titulo.setForeground(textoAcento);
-        negrasTimerLabel = new JLabel("10:00", JLabel.RIGHT);
-        negrasTimerLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        negrasTimerLabel.setForeground(textoPrincipal);
-        fila2.add(jugador2Titulo, BorderLayout.WEST);
-        fila2.add(negrasTimerLabel, BorderLayout.EAST);
-        panelJugador2.add(fila2);
-        
-        negrasInfoLabel = new JLabel("Negras", JLabel.LEFT);
-        negrasInfoLabel.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        negrasInfoLabel.setForeground(textoSecundario);
-        negrasInfoLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        panelJugador2.add(negrasInfoLabel);
-        panelJugador2.setBounds(620, 120, 250, 80);
-        panelCentral.add(panelJugador2, JLayeredPane.PALETTE_LAYER);
+        huecoSuperior.setOpaque(false);
+        huecoInferior.setOpaque(false);
 
-        // Listener para reposicionar
-        panelCentral.addComponentListener(new java.awt.event.ComponentAdapter() {
-    @Override
-    public void componentResized(java.awt.event.ComponentEvent e) {
-        SwingUtilities.invokeLater(() -> {
-            int w = panelCentral.getWidth();
-            int h = panelCentral.getHeight();
-            if (tableroCanvas != null) {
-                tableroCanvas.setBounds(0, 0, w, h);
-            }
-            int margin = 30;
-            panelTurno.setBounds(margin, margin, 260, 70);
-            int rightX = w - 250 - margin;
-            panelJugador1.setBounds(rightX, margin, 250, 80);
-            panelJugador2.setBounds(rightX, margin + 90, 250, 80);
+        JPanel arriba = new JPanel(new BorderLayout(0, 12));
+        arriba.setOpaque(false);
+        arriba.add(cabecera, BorderLayout.NORTH);
+        arriba.add(huecoSuperior, BorderLayout.CENTER);
+
+        // Centro: estado + historial
+        estadoLabel.setFont(new Font(FUENTE, Font.BOLD, 14));
+        estadoLabel.setForeground(TEXTO);
+        estadoLabel.setOpaque(true);
+        estadoLabel.setBackground(FONDO_TARJETA);
+        estadoLabel.setBorder(new EmptyBorder(9, 10, 9, 10));
+
+        listaHistorial.setBackground(FONDO_TARJETA);
+        listaHistorial.setFixedCellHeight(26);
+        listaHistorial.setFocusable(false);
+        listaHistorial.setSelectionModel(new DefaultListSelectionModel() {
+            @Override
+            public void setSelectionInterval(int a, int b) { /* lista de solo lectura */ }
         });
+        listaHistorial.setCellRenderer(new RenderHistorial());
+
+        JScrollPane scroll = new JScrollPane(listaHistorial,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createLineBorder(BORDE));
+        scroll.getViewport().setBackground(FONDO_TARJETA);
+        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(9, 0));
+        scroll.getVerticalScrollBar().setBackground(FONDO_TARJETA);
+        scroll.getVerticalScrollBar().setUnitIncrement(26);
+
+        JLabel tituloHistorial = new JLabel("JUGADAS");
+        tituloHistorial.setFont(new Font(FUENTE, Font.BOLD, 11));
+        tituloHistorial.setForeground(TEXTO_SECUNDARIO);
+        tituloHistorial.setBorder(new EmptyBorder(4, 2, 0, 0));
+
+        JPanel cabeceraCentro = new JPanel(new BorderLayout(0, 8));
+        cabeceraCentro.setOpaque(false);
+        cabeceraCentro.add(estadoLabel, BorderLayout.NORTH);
+        cabeceraCentro.add(tituloHistorial, BorderLayout.SOUTH);
+
+        JPanel centro = new JPanel(new BorderLayout(0, 6));
+        centro.setOpaque(false);
+        centro.add(cabeceraCentro, BorderLayout.NORTH);
+        centro.add(scroll, BorderLayout.CENTER);
+
+        lateral.add(arriba, BorderLayout.NORTH);
+        lateral.add(centro, BorderLayout.CENTER);
+        lateral.add(huecoInferior, BorderLayout.SOUTH);
+
+        colocarTarjetas(false);
+        return lateral;
     }
-});
 
-
-        add(panelCentral, BorderLayout.CENTER);
-    }
-
-    private void crearBarraInferior() {
-        barraInferior = new JPanel(new BorderLayout());
-        barraInferior.setOpaque(true);
-        barraInferior.setBackground(fondoPanel);
-        barraInferior.setBorder(new EmptyBorder(8, 15, 8, 15));
-        
-        capturadasLabel = new JLabel("Piezas capturadas     Ultima: -     MovB: 0     MovN: 0     Ventaja: Igual");
-        capturadasLabel.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        capturadasLabel.setForeground(textoSecundario);
-        barraInferior.add(capturadasLabel, BorderLayout.WEST);
-        add(barraInferior, BorderLayout.SOUTH);
+    /** El jugador que ve el tablero desde su lado va abajo, como en el propio tablero. */
+    private void colocarTarjetas(boolean negrasAbajo) {
+        if (negrasAbajoActual != null && negrasAbajoActual == negrasAbajo) return;
+        negrasAbajoActual = negrasAbajo;
+        huecoSuperior.removeAll();
+        huecoInferior.removeAll();
+        huecoSuperior.add(negrasAbajo ? tarjetaBlancas : tarjetaNegras, BorderLayout.CENTER);
+        huecoInferior.add(negrasAbajo ? tarjetaNegras : tarjetaBlancas, BorderLayout.CENTER);
+        revalidate();
+        repaint();
     }
 
     private void configurarInputs() {
@@ -200,172 +179,402 @@ public class Ajedrez3DOverlayUI extends JPanel {
         });
     }
 
-    @Override
-    protected void paintComponent(Graphics g) {
-        // Mantener transparencia
+    // ------------------------------------------------------------------
+    // Actualización desde el juego
+    // ------------------------------------------------------------------
+
+    public void setJugadores(String nombreBlancas, String nombreNegras, boolean negrasAbajo) {
+        tarjetaBlancas.setNombre(nombreBlancas);
+        tarjetaNegras.setNombre(nombreNegras);
+        colocarTarjetas(negrasAbajo);
     }
 
-    public void setTurno(String texto) {
-        if (turnoLabel != null) turnoLabel.setText("TURNO: " + texto);
+    public void setTurnoBlancas(boolean turnoBlancas, boolean partidaTerminada) {
+        tarjetaBlancas.setActiva(turnoBlancas && !partidaTerminada);
+        tarjetaNegras.setActiva(!turnoBlancas && !partidaTerminada);
+    }
+
+    /** Piezas capturadas por cada bando (tipos: "peon", "dama"...) y ventaja material de las blancas. */
+    public void setCapturas(List<String> porBlancas, List<String> porNegras, int ventajaBlancas) {
+        tarjetaBlancas.setCapturas(porBlancas, ventajaBlancas > 0 ? ventajaBlancas : 0);
+        tarjetaNegras.setCapturas(porNegras, ventajaBlancas < 0 ? -ventajaBlancas : 0);
+    }
+
+    public void setEstado(String texto, boolean alerta) {
+        if (!texto.equals(estadoLabel.getText())) {
+            estadoLabel.setText(texto);
+        }
+        estadoLabel.setForeground(alerta ? ALERTA : TEXTO);
+    }
+
+    public void setHistorial(List<String> jugadas) {
+        if (jugadas.size() == jugadasMostradas) return;
+        jugadasMostradas = jugadas.size();
+        modeloHistorial.clear();
+        for (int i = 0; i < jugadas.size(); i += 2) {
+            modeloHistorial.addElement(new String[]{
+                    (i / 2 + 1) + ".", jugadas.get(i), i + 1 < jugadas.size() ? jugadas.get(i + 1) : ""});
+        }
+        if (!modeloHistorial.isEmpty()) {
+            listaHistorial.ensureIndexIsVisible(modeloHistorial.size() - 1);
+        }
+        listaHistorial.repaint();
     }
 
     public void setBlancasTimer(String texto) {
-        if (blancasTimerLabel != null) blancasTimerLabel.setText(texto);
+        tarjetaBlancas.setReloj(texto);
     }
 
     public void setNegrasTimer(String texto) {
-        if (negrasTimerLabel != null) negrasTimerLabel.setText(texto);
+        tarjetaNegras.setReloj(texto);
     }
 
-    public void setBlancasInfo(String texto) {
-        if (blancasInfoLabel != null) blancasInfoLabel.setText(texto);
-    }
-
-    public void setNegrasInfo(String texto) {
-        if (negrasInfoLabel != null) negrasInfoLabel.setText(texto);
-    }
-
-    public void setCapturadas(String texto) {
-        if (capturadasLabel != null) capturadasLabel.setText(texto);
-    }
+    // Métodos de la interfaz anterior, conservados por compatibilidad
+    public void setTurno(String texto) { }
+    public void setBlancasInfo(String texto) { }
+    public void setNegrasInfo(String texto) { }
+    public void setCapturadas(String texto) { }
 
     public JButton getMenuButton() {
         return menuButton;
     }
 
+    // ------------------------------------------------------------------
+    // Diálogos
+    // ------------------------------------------------------------------
+
     public void mostrarMenuPausa(Dialog.ModalityType tipoModalidad) {
         if (tablero != null) tablero.setCronometroActivo(false);
-        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Pausa", tipoModalidad);
-        dialog.setUndecorated(true);
-        dialog.setSize(420, 320);
-        dialog.setLocationRelativeTo(this);
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(fondoPanel);
-        panel.setBorder(new EmptyBorder(30, 30, 30, 30));
-        JLabel titulo = new JLabel("PAUSA");
-        titulo.setFont(new Font("Segoe UI", Font.BOLD, 28));
-        titulo.setForeground(textoAcento);
-        titulo.setAlignmentX(Component.CENTER_ALIGNMENT);
-        panel.add(titulo);
-        panel.add(Box.createVerticalStrut(24));
-        panel.add(crearBoton("Continuar partida", ev -> {
+        JDialog dialog = crearDialogo("Pausa", tipoModalidad);
+        JPanel panel = (JPanel) dialog.getContentPane();
+        panel.add(crearTitulo("Pausa"));
+        panel.add(Box.createVerticalStrut(22));
+        panel.add(crearBoton("Continuar partida", true, ev -> {
             dialog.dispose();
             if (tablero != null) tablero.setCronometroActivo(true);
         }));
-        panel.add(Box.createVerticalStrut(12));
-        panel.add(crearBoton("Nueva partida", ev -> {
-            dialog.dispose();
-            if (tablero != null) tablero.nuevaPartida();
-        }));
-        panel.add(Box.createVerticalStrut(12));
-        panel.add(crearBoton("Menú principal", ev -> {
-            dialog.dispose();
-            java.awt.Window win = SwingUtilities.getWindowAncestor(this);
-            if (win != null) win.dispose();
-            if (tablero != null) tablero.abrirMenuPrincipal();
-        }));
-        panel.add(Box.createVerticalStrut(12));
-        panel.add(crearBoton("Salir", ev -> System.exit(0)));
-        dialog.add(panel);
-        dialog.setVisible(true);
-    }
-
-    private JButton crearBoton(String texto, java.awt.event.ActionListener action) {
-        JButton btn = new JButton(texto);
-        btn.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        btn.setBackground(fondoPanelClaro);
-        btn.setForeground(textoPrincipal);
-        btn.setFocusPainted(false);
-        btn.setAlignmentX(Component.CENTER_ALIGNMENT);
-        btn.setMaximumSize(new Dimension(220, 40));
-        btn.addActionListener(action);
-        return btn;
+        agregarBotonesComunes(panel, dialog);
+        mostrar(dialog);
     }
 
     public void mostrarMenuVictoria(String ganador, String motivo) {
-        String titulo = motivo != null && motivo.equalsIgnoreCase("tiempo") ? "¡Victoria por tiempo!" : "¡Jaque Mate!";
-        mostrarDialogoResultado(titulo, "Ganador: " + ganador);
+        String titulo = motivo != null && motivo.equalsIgnoreCase("tiempo") ? "Victoria por tiempo" : "Jaque mate";
+        mostrarDialogoResultado(titulo, "Ganan las " + ganador.toLowerCase());
     }
 
     public void mostrarMenuTablas() {
-        mostrarDialogoResultado("¡Tablas!", "Empate");
+        mostrarDialogoResultado("Tablas", "La partida termina en empate");
     }
 
     private void mostrarDialogoResultado(String titulo, String subtitulo) {
-        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), titulo, Dialog.ModalityType.APPLICATION_MODAL);
-        dialog.setUndecorated(true);
-        dialog.setSize(420, 320);
-        dialog.setLocationRelativeTo(this);
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(fondoPanel);
-        panel.setBorder(new EmptyBorder(30, 30, 30, 30));
-        JLabel lblTitulo = new JLabel(titulo);
-        lblTitulo.setFont(new Font("Segoe UI", Font.BOLD, 28));
-        lblTitulo.setForeground(textoAcento);
-        lblTitulo.setAlignmentX(Component.CENTER_ALIGNMENT);
+        JDialog dialog = crearDialogo(titulo, Dialog.ModalityType.APPLICATION_MODAL);
+        JPanel panel = (JPanel) dialog.getContentPane();
+        panel.add(crearTitulo(titulo));
+        panel.add(Box.createVerticalStrut(8));
         JLabel lblSubtitulo = new JLabel(subtitulo);
-        lblSubtitulo.setFont(new Font("Segoe UI", Font.BOLD, 22));
-        lblSubtitulo.setForeground(textoPrincipal);
+        lblSubtitulo.setFont(new Font(FUENTE, Font.PLAIN, 16));
+        lblSubtitulo.setForeground(TEXTO_SECUNDARIO);
         lblSubtitulo.setAlignmentX(Component.CENTER_ALIGNMENT);
-        panel.add(lblTitulo);
-        panel.add(Box.createVerticalStrut(16));
         panel.add(lblSubtitulo);
-        panel.add(Box.createVerticalStrut(24));
-        panel.add(crearBoton("Nueva partida", ev -> {
+        panel.add(Box.createVerticalStrut(22));
+        panel.add(crearBoton("Ver el tablero", false, ev -> dialog.dispose()));
+        agregarBotonesComunes(panel, dialog);
+        mostrar(dialog);
+    }
+
+    public void mostrarMenuPromocionPeon(String color, java.util.function.Consumer<String> onPromocion) {
+        JDialog dialog = crearDialogo("Promoción", Dialog.ModalityType.APPLICATION_MODAL);
+        JPanel panel = (JPanel) dialog.getContentPane();
+        panel.add(crearTitulo("Corona tu peón"));
+        panel.add(Box.createVerticalStrut(18));
+
+        String[] piezas = {"dama", "torre", "alfil", "caballo"};
+        JPanel fila = new JPanel(new GridLayout(1, 4, 12, 0));
+        fila.setOpaque(false);
+        fila.setAlignmentX(Component.CENTER_ALIGNMENT);
+        fila.setMaximumSize(new Dimension(420, 104));
+        for (String pieza : piezas) {
+            BotonPlano boton = new BotonPlano(pieza.substring(0, 1).toUpperCase() + pieza.substring(1), false);
+            boton.setSimbolo(simbolo(pieza));
+            boton.setPreferredSize(new Dimension(92, 104));
+            boton.addActionListener(ev -> {
+                dialog.dispose();
+                if (onPromocion != null) onPromocion.accept(pieza);
+            });
+            fila.add(boton);
+        }
+        panel.add(fila);
+        mostrar(dialog);
+    }
+
+    private void agregarBotonesComunes(JPanel panel, JDialog dialog) {
+        panel.add(Box.createVerticalStrut(10));
+        panel.add(crearBoton("Nueva partida", false, ev -> {
             dialog.dispose();
             if (tablero != null) tablero.nuevaPartida();
         }));
-        panel.add(Box.createVerticalStrut(12));
-        panel.add(crearBoton("Revisar partida", ev -> dialog.dispose()));
-        panel.add(Box.createVerticalStrut(12));
-        panel.add(crearBoton("Menú principal", ev -> {
+        panel.add(Box.createVerticalStrut(10));
+        panel.add(crearBoton("Menú principal", false, ev -> {
             dialog.dispose();
             java.awt.Window win = SwingUtilities.getWindowAncestor(this);
             if (win != null) win.dispose();
             if (tablero != null) tablero.abrirMenuPrincipal();
         }));
-        panel.add(Box.createVerticalStrut(12));
-        panel.add(crearBoton("Salir", ev -> System.exit(0)));
-        dialog.add(panel);
+        panel.add(Box.createVerticalStrut(10));
+        panel.add(crearBoton("Salir", false, ev -> System.exit(0)));
+    }
+
+    private JDialog crearDialogo(String titulo, Dialog.ModalityType modalidad) {
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), titulo, modalidad);
+        dialog.setUndecorated(true);
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBackground(FONDO);
+        panel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(ACENTO, 1),
+                new EmptyBorder(28, 36, 28, 36)));
+        dialog.setContentPane(panel);
+        return dialog;
+    }
+
+    private void mostrar(JDialog dialog) {
+        dialog.pack();
+        dialog.setSize(Math.max(dialog.getWidth(), 380), dialog.getHeight());
+        dialog.setLocationRelativeTo(this);
         dialog.setVisible(true);
     }
 
-    public void mostrarMenuPromocionPeon(String color, java.util.function.Consumer<String> onPromocion) {
-        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Promoción", Dialog.ModalityType.APPLICATION_MODAL);
-        dialog.setUndecorated(true);
-        dialog.setSize(420, 280);
-        dialog.setLocationRelativeTo(this);
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.setBackground(fondoPanel);
-        panel.setBorder(new EmptyBorder(30, 30, 30, 30));
-        JLabel titulo = new JLabel("Promociona tu peón " + color);
-        titulo.setFont(new Font("Segoe UI", Font.BOLD, 24));
-        titulo.setForeground(textoAcento);
+    private JLabel crearTitulo(String texto) {
+        JLabel titulo = new JLabel(texto);
+        titulo.setFont(new Font(FUENTE, Font.BOLD, 26));
+        titulo.setForeground(ACENTO);
         titulo.setAlignmentX(Component.CENTER_ALIGNMENT);
-        panel.add(titulo);
-        panel.add(Box.createVerticalStrut(16));
-        String[] piezas = {"dama", "torre", "alfil", "caballo"};
-        JPanel piezasPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 24, 0));
-        piezasPanel.setOpaque(false);
-        for (String pieza : piezas) {
-            JButton btn = new JButton(pieza.toUpperCase());
-            btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
-            btn.setBackground(fondoPanelClaro);
-            btn.setForeground(textoPrincipal);
-            btn.setFocusPainted(false);
-            btn.setPreferredSize(new Dimension(90, 90));
-            btn.addActionListener(ev -> {
-                dialog.dispose();
-                if (onPromocion != null) onPromocion.accept(pieza);
-            });
-            piezasPanel.add(btn);
-        }
-        panel.add(piezasPanel);
-        dialog.add(panel);
-        dialog.setVisible(true);
+        return titulo;
     }
-    
+
+    private JButton crearBoton(String texto, boolean principal, java.awt.event.ActionListener accion) {
+        BotonPlano boton = new BotonPlano(texto, principal);
+        boton.setAlignmentX(Component.CENTER_ALIGNMENT);
+        boton.setMaximumSize(new Dimension(300, 42));
+        boton.setPreferredSize(new Dimension(300, 42));
+        boton.addActionListener(accion);
+        return boton;
+    }
+
+    static String simbolo(String tipo) {
+        switch (tipo) {
+            case "dama": return "♛";
+            case "torre": return "♜";
+            case "alfil": return "♝";
+            case "caballo": return "♞";
+            case "rey": return "♚";
+            default: return "♟";
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Componentes
+    // ------------------------------------------------------------------
+
+    /** Botón plano con esquinas redondeadas; `principal` lo rellena con el color de acento. */
+    static class BotonPlano extends JButton {
+        private final boolean principal;
+        private boolean encima = false;
+        private String simbolo = null;
+
+        BotonPlano(String texto, boolean principal) {
+            super(texto);
+            this.principal = principal;
+            setFont(new Font(FUENTE, Font.BOLD, 15));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { encima = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { encima = false; repaint(); }
+            });
+        }
+
+        void setSimbolo(String simbolo) {
+            this.simbolo = simbolo;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int w = getWidth(), h = getHeight();
+            Color fondo = principal ? (encima ? ACENTO.brighter() : ACENTO)
+                    : (encima ? FONDO_TARJETA_ACTIVA : FONDO_TARJETA);
+            g2.setColor(fondo);
+            g2.fillRoundRect(0, 0, w - 1, h - 1, 12, 12);
+            g2.setColor(principal ? ACENTO : (encima ? ACENTO : BORDE));
+            g2.drawRoundRect(0, 0, w - 1, h - 1, 12, 12);
+
+            g2.setColor(principal ? new Color(30, 24, 10) : TEXTO);
+            if (simbolo != null) {
+                g2.setFont(new Font(FUENTE_SIMBOLOS, Font.PLAIN, 44));
+                FontMetrics fs = g2.getFontMetrics();
+                g2.drawString(simbolo, (w - fs.stringWidth(simbolo)) / 2, h / 2 + 8);
+                g2.setFont(new Font(FUENTE, Font.BOLD, 12));
+                g2.setColor(TEXTO_SECUNDARIO);
+                FontMetrics ft = g2.getFontMetrics();
+                g2.drawString(getText(), (w - ft.stringWidth(getText())) / 2, h - 12);
+            } else {
+                g2.setFont(getFont());
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(getText(), (w - fm.stringWidth(getText())) / 2,
+                        (h - fm.getHeight()) / 2 + fm.getAscent());
+            }
+            g2.dispose();
+        }
+    }
+
+    /** Tarjeta de un jugador: color, nombre, reloj y piezas que ha capturado. */
+    private static class TarjetaJugador extends JPanel {
+        private final boolean blancas;
+        private String nombre;
+        private String reloj = "10:00";
+        private boolean activa = false;
+        private List<String> capturas = new ArrayList<>();
+        private int ventaja = 0;
+
+        TarjetaJugador(boolean blancas) {
+            this.blancas = blancas;
+            this.nombre = blancas ? "Blancas" : "Negras";
+            setOpaque(true);
+            setBackground(FONDO);
+            setPreferredSize(new Dimension(ANCHO_LATERAL - 28, 96));
+        }
+
+        void setNombre(String valor) {
+            if (!valor.equals(nombre)) { nombre = valor; repaint(); }
+        }
+
+        void setReloj(String valor) {
+            if (!valor.equals(reloj)) { reloj = valor; repaint(); }
+        }
+
+        void setActiva(boolean valor) {
+            if (valor != activa) { activa = valor; repaint(); }
+        }
+
+        void setCapturas(List<String> piezas, int ventajaMaterial) {
+            if (piezas.size() == capturas.size() && ventajaMaterial == ventaja) return;
+            capturas = new ArrayList<>(piezas);
+            capturas.sort((a, b) -> ORDEN_PIEZAS.indexOf(a) - ORDEN_PIEZAS.indexOf(b));
+            ventaja = ventajaMaterial;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int w = getWidth(), h = getHeight();
+
+            g2.setColor(activa ? FONDO_TARJETA_ACTIVA : FONDO_TARJETA);
+            g2.fillRoundRect(0, 0, w - 1, h - 1, 14, 14);
+            g2.setColor(activa ? ACENTO : BORDE);
+            g2.drawRoundRect(0, 0, w - 1, h - 1, 14, 14);
+            if (activa) {
+                g2.fillRoundRect(0, 12, 4, h - 24, 4, 4);   // indicador de turno
+            }
+
+            // Color de las piezas del jugador
+            int cx = 18, cy = 20;
+            g2.setColor(blancas ? new Color(238, 228, 205) : new Color(46, 38, 34));
+            g2.fillOval(cx, cy, 18, 18);
+            g2.setColor(blancas ? new Color(160, 150, 130) : new Color(120, 112, 104));
+            g2.drawOval(cx, cy, 18, 18);
+
+            // Nombre (recortado si no cabe junto al reloj)
+            g2.setFont(new Font(FUENTE, Font.BOLD, 16));
+            g2.setColor(TEXTO);
+            FontMetrics fn = g2.getFontMetrics();
+            Font fuenteReloj = new Font("Consolas", Font.BOLD, 28);
+            int anchoReloj = g2.getFontMetrics(fuenteReloj).stringWidth(reloj);
+            int maxNombre = w - 46 - anchoReloj - 28;
+            String texto = nombre;
+            while (texto.length() > 1 && fn.stringWidth(texto) > maxNombre) {
+                texto = texto.substring(0, texto.length() - 2) + "…";
+            }
+            g2.drawString(texto, 46, 35);
+
+            // Reloj
+            g2.setFont(fuenteReloj);
+            g2.setColor(activa ? ACENTO : TEXTO_SECUNDARIO);
+            g2.drawString(reloj, w - anchoReloj - 16, 39);
+
+            // Piezas capturadas y ventaja de material
+            g2.setFont(new Font(FUENTE_SIMBOLOS, Font.PLAIN, 19));
+            FontMetrics fc = g2.getFontMetrics();
+            int x = 16;
+            String anterior = null;
+            for (String pieza : capturas) {
+                if (anterior != null && !anterior.equals(pieza)) x += 5;
+                // Las capturas son piezas del rival: claras si este jugador lleva negras
+                g2.setColor(blancas ? new Color(120, 126, 138) : new Color(232, 224, 205));
+                String s = simbolo(pieza);
+                if (x + fc.stringWidth(s) > w - 52) break;
+                g2.drawString(s, x, 76);
+                x += fc.stringWidth(s) - 5;
+                anterior = pieza;
+            }
+            if (capturas.isEmpty()) {
+                g2.setFont(new Font(FUENTE, Font.PLAIN, 12));
+                g2.setColor(TEXTO_SECUNDARIO);
+                g2.drawString("Sin capturas", 18, 74);
+            }
+            if (ventaja > 0) {
+                g2.setFont(new Font(FUENTE, Font.BOLD, 14));
+                g2.setColor(ACENTO);
+                String s = "+" + ventaja;
+                g2.drawString(s, w - g2.getFontMetrics().stringWidth(s) - 16, 75);
+            }
+            g2.dispose();
+        }
+    }
+
+    /** Fila del historial: número, jugada de blancas, jugada de negras. */
+    private class RenderHistorial extends JPanel implements ListCellRenderer<String[]> {
+        private String[] fila = {"", "", ""};
+        private boolean ultima = false;
+
+        RenderHistorial() {
+            setOpaque(true);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<? extends String[]> list, String[] value, int index,
+                                                      boolean isSelected, boolean cellHasFocus) {
+            fila = value;
+            ultima = index == list.getModel().getSize() - 1;
+            setBackground(index % 2 == 0 ? FONDO_TARJETA : new Color(32, 38, 48));
+            return this;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int base = getHeight() / 2 + 5;
+            g2.setFont(new Font(FUENTE, Font.PLAIN, 13));
+            g2.setColor(TEXTO_SECUNDARIO);
+            g2.drawString(fila[0], 12, base);
+            g2.setFont(new Font(FUENTE, Font.BOLD, 13));
+            boolean resaltarNegras = ultima && !fila[2].isEmpty();
+            g2.setColor(ultima && !resaltarNegras ? ACENTO : TEXTO);
+            g2.drawString(fila[1], 52, base);
+            g2.setColor(resaltarNegras ? ACENTO : TEXTO);
+            g2.drawString(fila[2], 160, base);
+            g2.dispose();
+        }
+    }
 }

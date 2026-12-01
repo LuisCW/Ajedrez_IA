@@ -120,16 +120,26 @@ public class AIGameManager {
     /**
      * Registra un movimiento del jugador humano
      */
-    public void recordPlayerMove(String boardState, int fromRow, int fromCol, 
+    public void recordPlayerMove(String boardState, int fromRow, int fromCol,
                                  int toRow, int toCol, String color) {
+        recordPlayerMove(boardState, fromRow, fromCol, toRow, toCol, color, null);
+    }
+
+    /**
+     * Registra un movimiento del jugador humano
+     * @param boardState FEN completo de la posición ANTES de mover
+     * @param promotion pieza de promoción ("dama", "torre", "alfil", "caballo") o null
+     */
+    public void recordPlayerMove(String boardState, int fromRow, int fromCol,
+                                 int toRow, int toCol, String color, String promotion) {
         if (!recordingEnabled || !aiClient.isConnected()) {
             return;
         }
-        
+
         int[] from = new int[]{fromRow, fromCol};
         int[] to = new int[]{toRow, toCol};
-        
-        aiClient.recordHumanMove(boardState, from, to, color);
+
+        aiClient.recordHumanMove(boardState, from, to, color, promotion);
         
         // Guardar en historial
         char fromColChar = (char)('a' + fromCol);
@@ -172,28 +182,10 @@ public class AIGameManager {
         System.out.println("  Resultado: " + result);
         System.out.println("  Movimientos totales: " + moveCount);
         
-        if (isPvP) {
-            System.out.println("  Tipo: HUMANO vs HUMANO");
-            System.out.println("\n  ✓ Movimientos de ambos jugadores analizados");
-            System.out.println("  ✓ TODOS los modelos han aprendido de esta partida");
-        } else {
-            System.out.println("  Dificultad jugada: " + currentDifficulty.getDisplayName());
-            System.out.println("\n  ✓ Tus movimientos han sido analizados");
-            System.out.println("  ✓ TODOS los modelos han aprendido de esta partida");
-            System.out.println("  ✓ Modelo PERSONALIZADO mejorado");
-            System.out.println("  ✓ Modelo " + currentDifficulty.getDisplayName() + " mejorado");
-        }
-        
-        System.out.println("  ✓ Mejora continua activada");
-        
-        if (!isPvP && currentDifficulty == AIDifficultyLevel.PERSONALIZADO) {
-            System.out.println("\n  ¡Jugaste contra tu propia IA!");
-            System.out.println("  Ahora es aún mejor gracias a esta partida.");
-        } else {
-            System.out.println("\n  La próxima vez que juegues en modo PERSONALIZADO,");
-            System.out.println("  la IA usará lo que aprendió de esta partida.");
-        }
-        
+        System.out.println("  Dificultad jugada: " + currentDifficulty.getDisplayName());
+        System.out.println("\n  La IA estima tu nivel con tus jugadas y aprende de ellas");
+        System.out.println("  en segundo plano (ver logs/ai_server.log).");
+
         System.out.println("═══════════════════════════════════════════\n");
     }
     

@@ -1,143 +1,102 @@
 package com.mycompany.ajedrez_ia;
 
 /**
- * Niveles de dificultad de la IA con sus características
+ * Niveles de dificultad de la IA.
+ *
+ * El identificador es el que entiende el servidor Python (ai_chess/engine.py),
+ * que es quien define cómo juega cada nivel: aquí solo está lo que se muestra.
+ * El Elo es el nivel humano que la red intenta imitar, no una medición.
  */
 public enum AIDifficultyLevel {
-    
-    FACIL("Fácil", "easy", 
-          "Principiante amigable", 
-          "Comete errores ocasionales",
-          0.0, 1.5),
-    
-    MEDIO("Medio", "medium", 
-          "Jugador intermedio", 
-          "Juego sólido con errores menores",
-          0.3, 1.0),
-    
-    DIFICIL("Difícil", "hard", 
-            "Jugador avanzado", 
-            "Juego fuerte y consistente",
-            0.5, 0.7),
-    
-    MUY_DIFICIL("Muy Difícil", "very_hard", 
-                "Nivel de torneo", 
-                "Juego casi perfecto",
-                0.7, 0.3),
-    
-    LEGENDARIO("Legendario", "legendary", 
-               "Gran Maestro", 
-               "Inspirado en los mejores jugadores",
-               0.85, 0.1),
-    
-    EXTREMO("Extremo (Magnus Carlsen)", "extreme", 
-            "Campeón del Mundo", 
-            "Entrenado con partidas de Magnus Carlsen",
-            0.95, 0.05),
-    
-    PERSONALIZADO("Personalizado", "custom", 
-                  "Tu némesis personal", 
-                  "Juega contra la IA que aprende de TI. Se entrena con TODAS tus partidas sin importar la dificultad.",
-                  0.6, 0.5);
-    
+
+    FACIL("Fácil", "easy", 800,
+          "Principiante", "Juega como alguien que está aprendiendo, con errores frecuentes"),
+
+    MEDIO("Medio", "medium", 1200,
+          "Aficionado", "Juego razonable con descuidos tácticos"),
+
+    DIFICIL("Difícil", "hard", 1600,
+            "Jugador de club", "Sólido; castiga los errores evidentes"),
+
+    MUY_DIFICIL("Muy Difícil", "very_hard", 2000,
+                "Jugador fuerte", "Pocos errores y buena técnica"),
+
+    LEGENDARIO("Legendario", "legendary", 2300,
+               "Experto", "Comprueba sus jugadas antes de mover"),
+
+    EXTREMO("Extremo", "extreme", 2500,
+            "El nivel más alto", "Calcula la respuesta del rival; casi no regala nada"),
+
+    PERSONALIZADO("Personalizado", "custom", 0,
+                  "Tu reflejo", "Imita tu estilo: aprende de todas tus partidas");
+
     private final String displayName;
     private final String identifier;
+    private final int elo;
     private final String description;
     private final String details;
-    private final double strength;  // 0.0 a 1.0
-    private final double temperature;  // Para variabilidad en movimientos
-    
-    AIDifficultyLevel(String displayName, String identifier, 
-                     String description, String details,
-                     double strength, double temperature) {
+
+    AIDifficultyLevel(String displayName, String identifier, int elo, String description, String details) {
         this.displayName = displayName;
         this.identifier = identifier;
+        this.elo = elo;
         this.description = description;
         this.details = details;
-        this.strength = strength;
-        this.temperature = temperature;
     }
-    
+
     public String getDisplayName() {
         return displayName;
     }
-    
+
     public String getIdentifier() {
         return identifier;
     }
-    
+
     public String getDescription() {
         return description;
     }
-    
+
     public String getDetails() {
         return details;
     }
-    
-    public double getStrength() {
-        return strength;
+
+    /** Elo humano que imita el nivel (0 = variable, depende del jugador). */
+    public int getEstimatedELO() {
+        return elo;
     }
-    
-    public double getTemperature() {
-        return temperature;
+
+    /** Texto para el desplegable del menú, p. ej. "Medio  ·  imita ~1200 Elo". */
+    public String getMenuLabel() {
+        return elo > 0 ? displayName + "  ·  imita ~" + elo + " Elo" : displayName + "  ·  tu propio nivel";
     }
-    
-    /**
-     * Obtiene el modelo asociado a esta dificultad
-     */
-    public String getModelPath() {
-        return "trained_models/chess_ai_" + identifier + ".keras";
-    }
-    
-    /**
-     * Obtiene el color del nivel (para UI)
-     */
+
+    /** Color del nivel (para UI) */
     public String getColorHex() {
         switch (this) {
-            case FACIL: return "#4CAF50";  // Verde
-            case MEDIO: return "#2196F3";  // Azul
-            case DIFICIL: return "#FF9800";  // Naranja
-            case MUY_DIFICIL: return "#F44336";  // Rojo
-            case LEGENDARIO: return "#9C27B0";  // Púrpura
-            case EXTREMO: return "#000000";  // Negro
-            case PERSONALIZADO: return "#FFD700";  // Dorado
+            case FACIL: return "#4CAF50";
+            case MEDIO: return "#2196F3";
+            case DIFICIL: return "#FF9800";
+            case MUY_DIFICIL: return "#F44336";
+            case LEGENDARIO: return "#9C27B0";
+            case EXTREMO: return "#212121";
+            case PERSONALIZADO: return "#FFD700";
             default: return "#666666";
         }
     }
-    
-    /**
-     * Obtiene el ELO estimado
-     */
-    public int getEstimatedELO() {
-        switch (this) {
-            case FACIL: return 1000;
-            case MEDIO: return 1400;
-            case DIFICIL: return 1800;
-            case MUY_DIFICIL: return 2200;
-            case LEGENDARIO: return 2600;
-            case EXTREMO: return 2850;  // Magnus Carlsen peak
-            case PERSONALIZADO: return 1600;  // Variable
-            default: return 1200;
-        }
-    }
-    
-    /**
-     * Encuentra nivel por identificador
-     */
+
+    /** Encuentra nivel por identificador */
     public static AIDifficultyLevel fromIdentifier(String identifier) {
         for (AIDifficultyLevel level : values()) {
             if (level.identifier.equalsIgnoreCase(identifier)) {
                 return level;
             }
         }
-        return MEDIO;  // Por defecto
+        return MEDIO;
     }
-    
-    /**
-     * Obtiene descripción completa para mostrar al usuario
-     */
+
+    /** Descripción completa para mostrar al usuario */
     public String getFullDescription() {
-        return String.format("%s (ELO ~%d)\n%s\n%s",
-            displayName, getEstimatedELO(), description, details);
+        String nivel = elo > 0 ? " (imita ~" + elo + " Elo)" : "";
+        return displayName + nivel + "\n" + description + "\n" + details;
     }
 }

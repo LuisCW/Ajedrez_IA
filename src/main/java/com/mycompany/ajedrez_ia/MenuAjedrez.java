@@ -1,9 +1,10 @@
 package com.mycompany.ajedrez_ia;
 
 import java.awt.*;
-import java.awt.event.*;
-import java.awt.geom.Rectangle2D;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
+import java.util.prefs.Preferences;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
@@ -11,616 +12,402 @@ import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.BasicComboPopup;
 import javax.swing.plaf.basic.ComboPopup;
 
+/**
+ * Menú principal: elige rival, nivel, color y tiempo, y lanza la partida.
+ */
 public class MenuAjedrez extends javax.swing.JFrame {
 
-    // Opciones configurables
-    private String dificultad = "Medio";
-    private int tiempoLimite = 10;
-    private boolean vsJugador = false;
-    private String resolucion = "1024x768";
+    private static final Color FONDO = Ajedrez3DOverlayUI.FONDO;
+    private static final Color FONDO_TARJETA = Ajedrez3DOverlayUI.FONDO_TARJETA;
+    private static final Color FONDO_CAMPO = new Color(38, 45, 58);
+    private static final Color BORDE = Ajedrez3DOverlayUI.BORDE;
+    private static final Color ACENTO = Ajedrez3DOverlayUI.ACENTO;
+    private static final Color TEXTO = Ajedrez3DOverlayUI.TEXTO;
+    private static final Color TEXTO_SECUNDARIO = Ajedrez3DOverlayUI.TEXTO_SECUNDARIO;
+    private static final String FUENTE = "Segoe UI";
 
-    // Componentes del menú
-    private JComboBox<String> cbDificultad;
-    private JComboBox<Integer> cbTiempoLimite;
-    private JComboBox<String> cbResolucion;
-    private JRadioButton rbVsIA;
-    private JRadioButton rbVsJugador;
+    private static final Preferences PREFERENCIAS = Preferences.userNodeForPackage(MenuAjedrez.class);
 
-    // Colores del tema
-    private final Color COLOR_PRIMARIO = new Color(15, 23, 42);
-    private final Color COLOR_SECUNDARIO = new Color(30, 41, 59);
-    private final Color COLOR_ACENTO = new Color(59, 130, 246);
-    private final Color COLOR_ACENTO_HOVER = new Color(96, 165, 250);
-    private final Color COLOR_TEXTO = new Color(248, 250, 252);
-    private final Color COLOR_TEXTO_SECUNDARIO = new Color(148, 163, 184);
-    private final Color COLOR_BOTON_INICIAR = new Color(34, 197, 94);
-    private final Color COLOR_BOTON_INICIAR_HOVER = new Color(22, 163, 74);
-    private final Color COLOR_BOTON_SALIR = new Color(239, 68, 68);
-    private final Color COLOR_BOTON_SALIR_HOVER = new Color(220, 38, 38);
-    private final Color COLOR_INPUT_BG = new Color(51, 65, 85);
-    private final Color COLOR_INPUT_BORDER = new Color(71, 85, 105);
+    private final JTextField campoNombre = new JTextField();
+    private final JComboBox<String> cbDificultad = new JComboBox<>();
+    private final JComboBox<String> cbColor = new JComboBox<>(new String[]{"Blancas", "Negras", "Al azar"});
+    private final JComboBox<Integer> cbTiempo = new JComboBox<>(new Integer[]{5, 10, 15, 30, 60});
+    private final JLabel descripcionNivel = new JLabel(" ");
+    private Pastilla modoIA;
+    private Pastilla modoDosJugadores;
+    private boolean contraIA = true;
 
     public MenuAjedrez() {
-        super("Strategic Chess 3D - Neural Edition");
+        super("Ajedrez 3D");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
         setUndecorated(true);
 
-        // Panel principal con borde redondeado
-        JPanel panelPrincipal = new JPanel() {
+        JPanel raiz = new JPanel(new BorderLayout()) {
             @Override
             protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-                // Fondo con degradado diagonal
-                GradientPaint gp = new GradientPaint(
-                        0, 0, COLOR_PRIMARIO,
-                        getWidth(), getHeight(), new Color(20, 30, 55));
-                g2d.setPaint(gp);
-
-                RoundRectangle2D roundedRectangle = new RoundRectangle2D.Float(
-                        0, 0, getWidth() - 1, getHeight() - 1, 20, 20);
-                g2d.fill(roundedRectangle);
-
-                // Borde brillante
-                g2d.setStroke(new BasicStroke(2f));
-                g2d.setColor(new Color(59, 130, 246, 100));
-                g2d.draw(roundedRectangle);
-                
-                // Efecto de brillo interior
-                g2d.setColor(new Color(255, 255, 255, 8));
-                g2d.fillRoundRect(1, 1, getWidth() - 3, getHeight() / 3, 20, 20);
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setPaint(new GradientPaint(0, 0, new Color(24, 28, 36), 0, getHeight(), FONDO));
+                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, 22, 22));
+                g2.setColor(BORDE);
+                g2.draw(new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, 22, 22));
+                g2.dispose();
             }
         };
+        raiz.setOpaque(false);
+        raiz.setBorder(new EmptyBorder(14, 28, 26, 28));
 
-        panelPrincipal.setLayout(new BorderLayout());
-        panelPrincipal.setBorder(new EmptyBorder(25, 25, 25, 25));
+        JPanel cabecera = crearCabecera();
+        raiz.add(cabecera, BorderLayout.NORTH);
+        raiz.add(crearOpciones(), BorderLayout.CENTER);
+        raiz.add(crearBotones(), BorderLayout.SOUTH);
 
-        // Barra superior mejorada
-        JPanel barraSuperior = new JPanel(new BorderLayout());
-        barraSuperior.setOpaque(false);
-
-        // Logo con efecto
-        JLabel lblLogo = new JLabel("♞") {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, 
-                                   RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                
-                // Sombra del logo
-                g2d.setColor(new Color(59, 130, 246, 50));
-                g2d.setFont(getFont());
-                g2d.drawString(getText(), 2, getHeight() - 5);
-                
-                // Logo principal
-                g2d.setColor(COLOR_ACENTO);
-                g2d.drawString(getText(), 0, getHeight() - 7);
+        // La ventana no tiene barra de título: se arrastra desde la cabecera
+        MouseAdapter arrastre = new MouseAdapter() {
+            private Point origen;
+            @Override public void mousePressed(MouseEvent e) { origen = e.getPoint(); }
+            @Override public void mouseDragged(MouseEvent e) {
+                Point p = getLocation();
+                setLocation(p.x + e.getX() - origen.x, p.y + e.getY() - origen.y);
             }
         };
-        lblLogo.setFont(new Font("Segoe UI Symbol", Font.PLAIN, 32));
-        lblLogo.setForeground(COLOR_ACENTO);
-        lblLogo.setBorder(new EmptyBorder(0, 5, 0, 0));
+        cabecera.addMouseListener(arrastre);
+        cabecera.addMouseMotionListener(arrastre);
 
-        JButton btnCerrar = new JButton("×");
-        btnCerrar.setFont(new Font("Arial", Font.PLAIN, 24));
-        btnCerrar.setForeground(COLOR_TEXTO_SECUNDARIO);
-        btnCerrar.setContentAreaFilled(false);
-        btnCerrar.setBorderPainted(false);
-        btnCerrar.setFocusPainted(false);
-        btnCerrar.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        btnCerrar.addActionListener(e -> System.exit(0));
-        btnCerrar.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                btnCerrar.setForeground(COLOR_BOTON_SALIR);
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                btnCerrar.setForeground(COLOR_TEXTO_SECUNDARIO);
-            }
-        });
-
-        barraSuperior.add(lblLogo, BorderLayout.WEST);
-        barraSuperior.add(btnCerrar, BorderLayout.EAST);
-
-        // Panel de título renovado
-        JPanel panelTitulo = new JPanel();
-        panelTitulo.setLayout(new BoxLayout(panelTitulo, BoxLayout.Y_AXIS));
-        panelTitulo.setOpaque(false);
-        panelTitulo.setBorder(new EmptyBorder(20, 0, 35, 0));
-
-        JLabel lblTitulo = new JLabel("STRATEGIC CHESS") {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, 
-                                   RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                
-                // Sombra del título
-                g2d.setColor(new Color(0, 0, 0, 100));
-                g2d.setFont(getFont());
-                FontMetrics fm = g2d.getFontMetrics();
-                int x = (getWidth() - fm.stringWidth(getText())) / 2;
-                g2d.drawString(getText(), x + 2, 32);
-                
-                // Título con degradado
-                GradientPaint gp = new GradientPaint(
-                    0, 0, COLOR_TEXTO,
-                    getWidth(), 0, new Color(59, 130, 246));
-                g2d.setPaint(gp);
-                g2d.drawString(getText(), x, 30);
-            }
-        };
-        lblTitulo.setFont(new Font("Arial", Font.BOLD, 38));
-        lblTitulo.setForeground(COLOR_TEXTO);
-        lblTitulo.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        JLabel lblSubtitulo = new JLabel("« NEURAL AI POWERED »");
-        lblSubtitulo.setFont(new Font("Arial", Font.BOLD, 13));
-        lblSubtitulo.setForeground(COLOR_ACENTO);
-        lblSubtitulo.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        JLabel lblVersion = new JLabel("Version 3.0 • TensorFlow Enhanced");
-        lblVersion.setFont(new Font("Arial", Font.PLAIN, 11));
-        lblVersion.setForeground(COLOR_TEXTO_SECUNDARIO);
-        lblVersion.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        panelTitulo.add(lblTitulo);
-        panelTitulo.add(Box.createRigidArea(new Dimension(0, 8)));
-        panelTitulo.add(lblSubtitulo);
-        panelTitulo.add(Box.createRigidArea(new Dimension(0, 5)));
-        panelTitulo.add(lblVersion);
-
-        // Panel de opciones mejorado
-        JPanel panelOpcionesExterno = new JPanel() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-                // Fondo con efecto glassmorphism
-                g2d.setColor(new Color(255, 255, 255, 8));
-                RoundRectangle2D roundedRectangle = new RoundRectangle2D.Float(
-                        0, 0, getWidth() - 1, getHeight() - 1, 15, 15);
-                g2d.fill(roundedRectangle);
-
-                // Borde doble para profundidad
-                g2d.setStroke(new BasicStroke(1.5f));
-                g2d.setColor(new Color(255, 255, 255, 40));
-                g2d.draw(roundedRectangle);
-                
-                g2d.setStroke(new BasicStroke(1f));
-                g2d.setColor(new Color(59, 130, 246, 30));
-                RoundRectangle2D innerBorder = new RoundRectangle2D.Float(
-                        2, 2, getWidth() - 5, getHeight() - 5, 13, 13);
-                g2d.draw(innerBorder);
-            }
-        };
-        panelOpcionesExterno.setOpaque(false);
-        panelOpcionesExterno.setLayout(new BorderLayout());
-        panelOpcionesExterno.setBorder(new EmptyBorder(20, 25, 20, 25));
-
-        JPanel panelOpciones = new JPanel();
-        panelOpciones.setLayout(new GridLayout(4, 1, 0, 22));
-        panelOpciones.setOpaque(false);
-
-        Font fuenteEtiquetas = new Font("Arial", Font.BOLD, 13);
-
-        // 1. Dificultad
-        JPanel panelDificultad = crearPanelOpcion("» DIFICULTAD", fuenteEtiquetas, COLOR_TEXTO);
-        cbDificultad = new JComboBox<>(new String[]{
-            "Fácil", "Medio", "Difícil", "Muy Difícil", "Legendario", "Extremo", "Personalizado"
-        });
-        cbDificultad.setSelectedItem("Medio");
-        personalizarComboBox(cbDificultad);
-        panelDificultad.add(cbDificultad, BorderLayout.CENTER);
-
-        // 2. Tiempo límite
-        JPanel panelTiempo = crearPanelOpcion("» TIEMPO DE PARTIDA (min)", fuenteEtiquetas, COLOR_TEXTO);
-        cbTiempoLimite = new JComboBox<>(new Integer[]{5, 10, 15, 30, 60});
-        cbTiempoLimite.setSelectedItem(tiempoLimite);
-        personalizarComboBox(cbTiempoLimite);
-        panelTiempo.add(cbTiempoLimite, BorderLayout.CENTER);
-
-        // 3. Modo de juego
-        JPanel panelModo = crearPanelOpcion("» MODO DE JUEGO", fuenteEtiquetas, COLOR_TEXTO);
-        JPanel contenedorBotones = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 0));
-        contenedorBotones.setOpaque(false);
-
-        rbVsIA = crearRadioButton("CONTRA IA", !vsJugador);
-        rbVsJugador = crearRadioButton("DOS JUGADORES", vsJugador);
-
-        ButtonGroup bgModoJuego = new ButtonGroup();
-        bgModoJuego.add(rbVsIA);
-        bgModoJuego.add(rbVsJugador);
-
-        contenedorBotones.add(rbVsIA);
-        contenedorBotones.add(rbVsJugador);
-        panelModo.add(contenedorBotones, BorderLayout.CENTER);
-
-        // 4. Resolución
-        JPanel panelResolucion = crearPanelOpcion("» RESOLUCIÓN", fuenteEtiquetas, COLOR_TEXTO);
-        cbResolucion = new JComboBox<>(new String[]{"800x600", "1024x768", "1280x720", "1920x1080"});
-        cbResolucion.setSelectedItem(resolucion);
-        personalizarComboBox(cbResolucion);
-        panelResolucion.add(cbResolucion, BorderLayout.CENTER);
-
-        panelOpciones.add(panelDificultad);
-        panelOpciones.add(panelTiempo);
-        panelOpciones.add(panelModo);
-        panelOpciones.add(panelResolucion);
-
-        panelOpcionesExterno.add(panelOpciones, BorderLayout.CENTER);
-
-        // Panel de botones mejorado
-        JPanel panelBotones = new JPanel(new GridLayout(1, 2, 20, 0));
-        panelBotones.setOpaque(false);
-        panelBotones.setBorder(new EmptyBorder(35, 0, 5, 0));
-
-        JButton btnSalir = crearBotonPremium("« SALIR", COLOR_BOTON_SALIR, COLOR_BOTON_SALIR_HOVER);
-        btnSalir.addActionListener(e -> System.exit(0));
-
-        JButton btnIniciar = crearBotonPremium("INICIAR PARTIDA »", COLOR_BOTON_INICIAR, COLOR_BOTON_INICIAR_HOVER);
-        btnIniciar.addActionListener(e -> iniciarJuego());
-
-        panelBotones.add(btnSalir);
-        panelBotones.add(btnIniciar);
-
-        // Ensamblar componentes
-        JPanel contenedorCentral = new JPanel(new BorderLayout());
-        contenedorCentral.setOpaque(false);
-        contenedorCentral.add(panelTitulo, BorderLayout.NORTH);
-        contenedorCentral.add(panelOpcionesExterno, BorderLayout.CENTER);
-        contenedorCentral.add(panelBotones, BorderLayout.SOUTH);
-
-        panelPrincipal.add(barraSuperior, BorderLayout.NORTH);
-        panelPrincipal.add(contenedorCentral, BorderLayout.CENTER);
-
-        // Permitir arrastrar la ventana
-        MouseAdapter maArrastrar = new MouseAdapter() {
-            private int startX, startY;
-
-            @Override
-            public void mousePressed(MouseEvent e) {
-                startX = e.getX();
-                startY = e.getY();
-            }
-
-            @Override
-            public void mouseDragged(MouseEvent e) {
-                setLocation(getLocation().x + e.getX() - startX,
-                           getLocation().y + e.getY() - startY);
-            }
-        };
-
-        barraSuperior.addMouseListener(maArrastrar);
-        barraSuperior.addMouseMotionListener(maArrastrar);
-        panelTitulo.addMouseListener(maArrastrar);
-        panelTitulo.addMouseMotionListener(maArrastrar);
-
-        add(panelPrincipal);
-        setSize(520, 640);
-        setLocationRelativeTo(null);
+        setContentPane(raiz);
         setBackground(new Color(0, 0, 0, 0));
+        setSize(540, 690);
+        setLocationRelativeTo(null);
+        actualizarModo();
+        actualizarDescripcion();
     }
 
-    private JPanel crearPanelOpcion(String titulo, Font fuente, Color colorTexto) {
-        JPanel panel = new JPanel(new BorderLayout(0, 10));
-        panel.setOpaque(false);
+    // ------------------------------------------------------------------
+    // Construcción
+    // ------------------------------------------------------------------
 
-        JLabel etiqueta = new JLabel(titulo);
-        etiqueta.setFont(fuente);
-        etiqueta.setForeground(colorTexto);
-        etiqueta.setHorizontalAlignment(SwingConstants.LEFT);
+    private JPanel crearCabecera() {
+        JPanel cabecera = new JPanel();
+        cabecera.setLayout(new BoxLayout(cabecera, BoxLayout.Y_AXIS));
+        cabecera.setOpaque(false);
 
-        panel.add(etiqueta, BorderLayout.NORTH);
-        return panel;
+        JButton cerrar = new JButton("×");
+        cerrar.setFont(new Font(FUENTE, Font.PLAIN, 24));
+        cerrar.setForeground(TEXTO_SECUNDARIO);
+        cerrar.setContentAreaFilled(false);
+        cerrar.setBorderPainted(false);
+        cerrar.setFocusPainted(false);
+        cerrar.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        cerrar.addActionListener(e -> System.exit(0));
+        JPanel filaCerrar = new JPanel(new BorderLayout());
+        filaCerrar.setOpaque(false);
+        filaCerrar.add(cerrar, BorderLayout.EAST);
+        filaCerrar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+
+        JLabel logo = new JLabel("♞", JLabel.CENTER);
+        logo.setFont(new Font("Segoe UI Symbol", Font.PLAIN, 54));
+        logo.setForeground(ACENTO);
+        logo.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel titulo = new JLabel("AJEDREZ 3D", JLabel.CENTER);
+        titulo.setFont(new Font(FUENTE, Font.BOLD, 34));
+        titulo.setForeground(TEXTO);
+        titulo.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel subtitulo = new JLabel("Una IA que juega como un humano y aprende de tus partidas", JLabel.CENTER);
+        subtitulo.setFont(new Font(FUENTE, Font.PLAIN, 13));
+        subtitulo.setForeground(TEXTO_SECUNDARIO);
+        subtitulo.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        cabecera.add(filaCerrar);
+        cabecera.add(logo);
+        cabecera.add(titulo);
+        cabecera.add(Box.createVerticalStrut(4));
+        cabecera.add(subtitulo);
+        cabecera.add(Box.createVerticalStrut(20));
+        return cabecera;
     }
 
-    private <E> void personalizarComboBox(JComboBox<E> comboBox) {
-        comboBox.setUI(new BasicComboBoxUI() {
+    private JPanel crearOpciones() {
+        JPanel tarjeta = new JPanel(new GridBagLayout()) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(FONDO_TARJETA);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 16, 16);
+                g2.setColor(BORDE);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 16, 16);
+                g2.dispose();
+            }
+        };
+        tarjeta.setOpaque(false);
+        tarjeta.setBorder(new EmptyBorder(18, 22, 18, 22));
+
+        // Modo de juego
+        modoIA = new Pastilla("Contra la IA");
+        modoDosJugadores = new Pastilla("Dos jugadores");
+        modoIA.addActionListener(e -> { contraIA = true; actualizarModo(); });
+        modoDosJugadores.addActionListener(e -> { contraIA = false; actualizarModo(); });
+        JPanel modos = new JPanel(new GridLayout(1, 2, 10, 0));
+        modos.setOpaque(false);
+        modos.add(modoIA);
+        modos.add(modoDosJugadores);
+
+        // Nombre
+        campoNombre.setText(PREFERENCIAS.get("nombre", "Jugador"));
+        campoNombre.setFont(new Font(FUENTE, Font.PLAIN, 15));
+        campoNombre.setBackground(FONDO_CAMPO);
+        campoNombre.setForeground(TEXTO);
+        campoNombre.setCaretColor(TEXTO);
+        campoNombre.setBorder(BorderFactory.createCompoundBorder(new LineBorder(BORDE, 1, true),
+                new EmptyBorder(7, 12, 7, 12)));
+
+        // Dificultad
+        for (AIDifficultyLevel nivel : AIDifficultyLevel.values()) {
+            cbDificultad.addItem(nivel.getMenuLabel());
+        }
+        cbDificultad.setSelectedIndex(Math.min(PREFERENCIAS.getInt("nivel", AIDifficultyLevel.MEDIO.ordinal()),
+                AIDifficultyLevel.values().length - 1));
+        cbDificultad.addActionListener(e -> actualizarDescripcion());
+        estilizarCombo(cbDificultad);
+        estilizarCombo(cbColor);
+        estilizarCombo(cbTiempo);
+        cbTiempo.setSelectedItem(PREFERENCIAS.getInt("tiempo", 10));
+
+        descripcionNivel.setFont(new Font(FUENTE, Font.PLAIN, 12));
+        descripcionNivel.setForeground(TEXTO_SECUNDARIO);
+
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.gridwidth = 2;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.weightx = 1;
+        c.gridy = 0;
+        tarjeta.add(modos, c);
+
+        c.gridy++; c.insets = new Insets(16, 0, 5, 0);
+        tarjeta.add(etiqueta("TU NOMBRE"), c);
+        c.gridy++; c.insets = new Insets(0, 0, 0, 0);
+        tarjeta.add(conAltura(campoNombre, 38), c);
+
+        c.gridy++; c.insets = new Insets(14, 0, 5, 0);
+        tarjeta.add(etiqueta("NIVEL DE LA IA"), c);
+        c.gridy++; c.insets = new Insets(0, 0, 0, 0);
+        tarjeta.add(conAltura(cbDificultad, 38), c);
+        c.gridy++; c.insets = new Insets(5, 2, 0, 0);
+        tarjeta.add(descripcionNivel, c);
+
+        // Color y tiempo, lado a lado
+        c.gridwidth = 1;
+        c.weightx = 0.5;
+        c.gridy++; c.insets = new Insets(14, 0, 5, 6);
+        c.gridx = 0;
+        tarjeta.add(etiqueta("JUEGAS CON"), c);
+        c.gridx = 1; c.insets = new Insets(14, 6, 5, 0);
+        tarjeta.add(etiqueta("MINUTOS POR JUGADOR"), c);
+        c.gridy++;
+        c.gridx = 0; c.insets = new Insets(0, 0, 0, 6);
+        tarjeta.add(conAltura(cbColor, 38), c);
+        c.gridx = 1; c.insets = new Insets(0, 6, 0, 0);
+        tarjeta.add(conAltura(cbTiempo, 38), c);
+        return tarjeta;
+    }
+
+    private JPanel crearBotones() {
+        JPanel botones = new JPanel(new GridLayout(1, 2, 14, 0));
+        botones.setOpaque(false);
+        botones.setBorder(new EmptyBorder(20, 0, 0, 0));
+
+        Ajedrez3DOverlayUI.BotonPlano salir = new Ajedrez3DOverlayUI.BotonPlano("Salir", false);
+        salir.setPreferredSize(new Dimension(100, 48));
+        salir.addActionListener(e -> System.exit(0));
+
+        Ajedrez3DOverlayUI.BotonPlano jugar = new Ajedrez3DOverlayUI.BotonPlano("Jugar", true);
+        jugar.setPreferredSize(new Dimension(100, 48));
+        jugar.addActionListener(e -> iniciarJuego());
+        getRootPane().setDefaultButton(jugar);
+
+        botones.add(salir);
+        botones.add(jugar);
+        return botones;
+    }
+
+    private static JLabel etiqueta(String texto) {
+        JLabel etiqueta = new JLabel(texto);
+        etiqueta.setFont(new Font(FUENTE, Font.BOLD, 11));
+        etiqueta.setForeground(TEXTO_SECUNDARIO);
+        return etiqueta;
+    }
+
+    private static <T extends JComponent> T conAltura(T componente, int altura) {
+        componente.setPreferredSize(new Dimension(10, altura));
+        componente.setMinimumSize(new Dimension(10, altura));
+        return componente;
+    }
+
+    /**
+     * Desplegable oscuro. El valor seleccionado se dibuja a mano: con el renderizador por
+     * defecto el texto quedaba recortado y solo se veía una barra de color.
+     */
+    private <E> void estilizarCombo(JComboBox<E> combo) {
+        combo.setUI(new BasicComboBoxUI() {
             @Override
             protected JButton createArrowButton() {
-                JButton button = new JButton() {
+                JButton flecha = new JButton() {
                     @Override
                     public void paintComponent(Graphics g) {
-                        Graphics2D g2d = (Graphics2D) g;
-                        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
-                                           RenderingHints.VALUE_ANTIALIAS_ON);
-                        
-                        // Fondo del botón
-                        g2d.setColor(COLOR_ACENTO);
-                        g2d.fillRect(0, 0, getWidth(), getHeight());
-                        
-                        // Dibujar flecha
-                        int[] xPoints = {getWidth()/2 - 4, getWidth()/2 + 4, getWidth()/2};
-                        int[] yPoints = {getHeight()/2 - 2, getHeight()/2 - 2, getHeight()/2 + 3};
-                        g2d.setColor(COLOR_TEXTO);
-                        g2d.fillPolygon(xPoints, yPoints, 3);
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                        g2.setColor(FONDO_CAMPO);
+                        g2.fillRect(0, 0, getWidth(), getHeight());
+                        int cx = getWidth() / 2, cy = getHeight() / 2;
+                        g2.setColor(ACENTO);
+                        g2.fillPolygon(new int[]{cx - 5, cx + 5, cx}, new int[]{cy - 2, cy - 2, cy + 4}, 3);
+                        g2.dispose();
                     }
                 };
-                button.setBorder(BorderFactory.createEmptyBorder());
-                button.setContentAreaFilled(false);
-                button.setFocusPainted(false);
-                button.setPreferredSize(new Dimension(30, 30));
-                return button;
+                flecha.setBorder(BorderFactory.createEmptyBorder());
+                flecha.setContentAreaFilled(false);
+                flecha.setFocusPainted(false);
+                return flecha;
+            }
+
+            @Override
+            public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean hasFocus) {
+                g.setColor(FONDO_CAMPO);
+                g.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+            }
+
+            @Override
+            public void paintCurrentValue(Graphics g, Rectangle bounds, boolean hasFocus) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g2.setFont(combo.getFont());
+                g2.setColor(combo.isEnabled() ? TEXTO : TEXTO_SECUNDARIO);
+                FontMetrics fm = g2.getFontMetrics();
+                String texto = String.valueOf(combo.getSelectedItem());
+                g2.drawString(texto, bounds.x + 4, bounds.y + (bounds.height - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
             }
 
             @Override
             protected ComboPopup createPopup() {
-                return new BasicComboPopup(comboBox) {
-                    @Override
-                    protected void configurePopup() {
-                        super.configurePopup();
-                        setBorder(new LineBorder(COLOR_ACENTO, 2));
-                        setBackground(COLOR_INPUT_BG);
-                    }
-                };
+                BasicComboPopup popup = new BasicComboPopup(comboBox);
+                popup.setBorder(new LineBorder(BORDE, 1));
+                return popup;
             }
         });
-
-        comboBox.setRenderer(new DefaultListCellRenderer() {
+        combo.setRenderer(new DefaultListCellRenderer() {
             @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, 
-                                                         int index, boolean isSelected, 
-                                                         boolean cellHasFocus) {
-                JLabel label = (JLabel) super.getListCellRendererComponent(
-                    list, value, index, isSelected, cellHasFocus);
-
-                label.setOpaque(true);
-                label.setHorizontalAlignment(CENTER);
-                label.setFont(new Font("Arial", Font.PLAIN, 14));
-
-                if (isSelected) {
-                    label.setBackground(COLOR_ACENTO);
-                    label.setForeground(COLOR_TEXTO);
-                } else {
-                    label.setBackground(COLOR_INPUT_BG);
-                    label.setForeground(COLOR_TEXTO);
-                }
-
-                label.setBorder(new EmptyBorder(10, 15, 10, 15));
-                return label;
+            public Component getListCellRendererComponent(JList<?> lista, Object valor, int indice,
+                                                          boolean seleccionado, boolean foco) {
+                JLabel celda = (JLabel) super.getListCellRendererComponent(lista, valor, indice, seleccionado, foco);
+                celda.setOpaque(true);
+                celda.setFont(new Font(FUENTE, Font.PLAIN, 14));
+                celda.setBackground(seleccionado ? ACENTO : FONDO_CAMPO);
+                celda.setForeground(seleccionado ? new Color(30, 24, 10) : TEXTO);
+                celda.setBorder(new EmptyBorder(7, 12, 7, 12));
+                return celda;
             }
         });
-
-        comboBox.setFont(new Font("Arial", Font.PLAIN, 14));
-        comboBox.setBackground(COLOR_INPUT_BG);
-        comboBox.setForeground(COLOR_TEXTO);
-        comboBox.setFocusable(true);
-        comboBox.setBorder(BorderFactory.createCompoundBorder(
-                new LineBorder(COLOR_INPUT_BORDER, 2, true),
-                new EmptyBorder(8, 15, 8, 5)
-        ));
-        
-        // Asegurar que el valor seleccionado se muestre correctamente
-        comboBox.setMaximumRowCount(7);
+        combo.setFont(new Font(FUENTE, Font.PLAIN, 15));
+        combo.setBackground(FONDO_CAMPO);
+        combo.setForeground(TEXTO);
+        combo.setOpaque(true);
+        combo.setFocusable(false);
+        combo.setMaximumRowCount(8);
+        combo.setBorder(BorderFactory.createCompoundBorder(new LineBorder(BORDE, 1, true),
+                new EmptyBorder(0, 8, 0, 0)));
     }
 
-    private JRadioButton crearRadioButton(String texto, boolean seleccionado) {
-        JRadioButton radioButton = new JRadioButton(texto);
-        radioButton.setFont(new Font("Arial", Font.BOLD, 12));
-        radioButton.setForeground(COLOR_TEXTO);
-        radioButton.setOpaque(false);
-        radioButton.setFocusPainted(false);
-        radioButton.setSelected(seleccionado);
-        radioButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        
-        // Efecto hover
-        radioButton.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                if (radioButton.isEnabled()) {
-                    radioButton.setForeground(COLOR_ACENTO);
-                }
-            }
+    // ------------------------------------------------------------------
+    // Comportamiento
+    // ------------------------------------------------------------------
 
-            @Override
-            public void mouseExited(MouseEvent e) {
-                radioButton.setForeground(COLOR_TEXTO);
-            }
-        });
-
-        return radioButton;
+    private void actualizarModo() {
+        modoIA.setSeleccionada(contraIA);
+        modoDosJugadores.setSeleccionada(!contraIA);
+        campoNombre.setEnabled(contraIA);
+        cbDificultad.setEnabled(contraIA);
+        cbColor.setEnabled(contraIA);
+        actualizarDescripcion();
     }
 
-    private JButton crearBotonPremium(String texto, Color colorFondo, Color colorHover) {
-        JButton boton = new JButton(texto) {
-            private boolean hover = false;
-            
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-                Color currentColor = hover ? colorHover : colorFondo;
-                
-                // Sombra del botón
-                g2d.setColor(new Color(0, 0, 0, 60));
-                g2d.fillRoundRect(2, 4, getWidth() - 4, getHeight() - 4, 12, 12);
-
-                // Gradiente del botón
-                GradientPaint gp = new GradientPaint(
-                        0, 0, currentColor.brighter(),
-                        0, getHeight(), currentColor.darker());
-                g2d.setPaint(gp);
-                g2d.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
-
-                // Brillo superior
-                g2d.setColor(new Color(255, 255, 255, 30));
-                g2d.fillRoundRect(1, 1, getWidth() - 3, getHeight() / 2, 12, 12);
-
-                // Borde
-                g2d.setColor(new Color(255, 255, 255, 100));
-                g2d.setStroke(new BasicStroke(1.5f));
-                g2d.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
-
-                // Texto
-                g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
-                                   RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                FontMetrics fm = g2d.getFontMetrics();
-                Rectangle2D r = fm.getStringBounds(getText(), g2d);
-                int x = (getWidth() - (int) r.getWidth()) / 2;
-                int y = (getHeight() - (int) r.getHeight()) / 2 + fm.getAscent();
-
-                // Sombra del texto
-                g2d.setColor(new Color(0, 0, 0, 100));
-                g2d.drawString(getText(), x + 1, y + 1);
-                
-                // Texto principal
-                g2d.setColor(COLOR_TEXTO);
-                g2d.drawString(getText(), x, y);
-            }
-            
-            {
-                addMouseListener(new MouseAdapter() {
-                    @Override
-                    public void mouseEntered(MouseEvent e) {
-                        hover = true;
-                        setCursor(new Cursor(Cursor.HAND_CURSOR));
-                        repaint();
-                    }
-
-                    @Override
-                    public void mouseExited(MouseEvent e) {
-                        hover = false;
-                        repaint();
-                    }
-                });
-            }
-        };
-
-        boton.setFont(new Font("Arial", Font.BOLD, 14));
-        boton.setForeground(COLOR_TEXTO);
-        boton.setContentAreaFilled(false);
-        boton.setBorderPainted(false);
-        boton.setFocusPainted(false);
-        boton.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        boton.setPreferredSize(new Dimension(140, 52));
-
-        return boton;
+    private void actualizarDescripcion() {
+        if (!contraIA) {
+            descripcionNivel.setText("Dos personas en el mismo equipo; el tablero gira en cada turno.");
+            return;
+        }
+        AIDifficultyLevel nivel = AIDifficultyLevel.values()[Math.max(0, cbDificultad.getSelectedIndex())];
+        descripcionNivel.setText(nivel.getDescription() + ". " + nivel.getDetails() + ".");
     }
 
     private void iniciarJuego() {
-        dificultad = (String) cbDificultad.getSelectedItem();
-        tiempoLimite = (Integer) cbTiempoLimite.getSelectedItem();
-        vsJugador = rbVsJugador.isSelected();
-        resolucion = (String) cbResolucion.getSelectedItem();
-
-        Timer timer = new Timer(10, new ActionListener() {
-            float opacity = 1.0f;
-
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                opacity -= 0.05f;
-                if (opacity <= 0) {
-                    ((Timer) e.getSource()).stop();
-                    setVisible(false);
-
-                    TableroAjedrez3D tablero = new TableroAjedrez3D();
-                    
-                    if (!vsJugador) {
-                        AIDifficultyLevel nivelIA;
-                        switch (dificultad) {
-                            case "Fácil":
-                                nivelIA = AIDifficultyLevel.FACIL;
-                                break;
-                            case "Medio":
-                                nivelIA = AIDifficultyLevel.MEDIO;
-                                break;
-                            case "Difícil":
-                                nivelIA = AIDifficultyLevel.DIFICIL;
-                                break;
-                            case "Muy Difícil":
-                                nivelIA = AIDifficultyLevel.MUY_DIFICIL;
-                                break;
-                            case "Legendario":
-                                nivelIA = AIDifficultyLevel.LEGENDARIO;
-                                break;
-                            case "Extremo":
-                                nivelIA = AIDifficultyLevel.EXTREMO;
-                                break;
-                            case "Personalizado":
-                                nivelIA = AIDifficultyLevel.PERSONALIZADO;
-                                break;
-                            default:
-                                nivelIA = AIDifficultyLevel.MEDIO;
-                        }
-                        
-                        String nombreJugador = JOptionPane.showInputDialog(
-                            MenuAjedrez.this,
-                            "Introduce tu nombre:",
-                            "Configuración de Partida",
-                            JOptionPane.QUESTION_MESSAGE
-                        );
-                        
-                        if (nombreJugador == null || nombreJugador.trim().isEmpty()) {
-                            nombreJugador = "Jugador";
-                        }
-                        
-                        int opcionColor = JOptionPane.showConfirmDialog(
-                            MenuAjedrez.this,
-                            "¿Quieres jugar con las piezas blancas?",
-                            "Selección de Color",
-                            JOptionPane.YES_NO_OPTION,
-                            JOptionPane.QUESTION_MESSAGE
-                        );
-                        
-                        boolean jugadorEsBlancas = (opcionColor == JOptionPane.YES_OPTION);
-                        tablero.setupAIGame(nombreJugador, nivelIA, jugadorEsBlancas);
-                    }
-
-                    tablero.setDificultad(dificultad);
-                    tablero.setTiempoLimite(tiempoLimite);
-                    tablero.setModoVsJugador(vsJugador);
-                    tablero.setResolucion(resolucion);
-                    tablero.iniciar();
-
-                    dispose();
-                } else {
-                    setOpacity(opacity);
-                }
-            }
-        });
-
-        timer.start();
-    }
-
-    public void setOpacity(float opacity) {
-        WindowUtils.setWindowOpacity(this, opacity);
-    }
-
-    private static class WindowUtils {
-        public static void setWindowOpacity(Window window, float opacity) {
-            try {
-                Class<?> awtUtilitiesClass = Class.forName("com.sun.awt.AWTUtilities");
-                java.lang.reflect.Method setWindowOpacityMethod = awtUtilitiesClass.getMethod(
-                        "setWindowOpacity", Window.class, float.class);
-                setWindowOpacityMethod.invoke(null, window, opacity);
-            } catch (Exception e) {
-                window.setBackground(new Color(0, 0, 0, (int) (opacity * 255)));
-            }
+        String nombre = campoNombre.getText().trim();
+        if (nombre.isEmpty()) {
+            nombre = "Jugador";
         }
+        AIDifficultyLevel nivel = AIDifficultyLevel.values()[Math.max(0, cbDificultad.getSelectedIndex())];
+        int minutos = (Integer) cbTiempo.getSelectedItem();
+        PREFERENCIAS.put("nombre", nombre);
+        PREFERENCIAS.putInt("nivel", nivel.ordinal());
+        PREFERENCIAS.putInt("tiempo", minutos);
+
+        TableroAjedrez3D tablero = new TableroAjedrez3D();
+        if (contraIA) {
+            boolean blancas;
+            switch (cbColor.getSelectedIndex()) {
+                case 0: blancas = true; break;
+                case 1: blancas = false; break;
+                default: blancas = Math.random() < 0.5;
+            }
+            tablero.setupAIGame(nombre, nivel, blancas);
+        }
+        tablero.setDificultad(nivel.getDisplayName());
+        tablero.setTiempoLimite(minutos);
+        tablero.setModoVsJugador(!contraIA);
+
+        setVisible(false);
+        tablero.iniciar();
+        dispose();
     }
 
-    @SuppressWarnings("unused")
-    private void initComponents() {
-        setDefaultCloseOperation(javax.swing.WindowConstants.EXIT_ON_CLOSE);
-        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
-        getContentPane().setLayout(layout);
-        layout.setHorizontalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 400, Short.MAX_VALUE)
-        );
-        layout.setVerticalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 300, Short.MAX_VALUE)
-        );
-        pack();
+    /** Botón de opción con forma de pastilla (modo de juego). */
+    private static class Pastilla extends JButton {
+        private boolean seleccionada;
+
+        Pastilla(String texto) {
+            super(texto);
+            setFont(new Font(FUENTE, Font.BOLD, 14));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setPreferredSize(new Dimension(100, 40));
+        }
+
+        void setSeleccionada(boolean valor) {
+            seleccionada = valor;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setColor(seleccionada ? new Color(58, 50, 34) : FONDO_CAMPO);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+            g2.setColor(seleccionada ? ACENTO : BORDE);
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+            g2.setFont(getFont());
+            g2.setColor(seleccionada ? ACENTO : TEXTO_SECUNDARIO);
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(getText(), (getWidth() - fm.stringWidth(getText())) / 2,
+                    (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            g2.dispose();
+        }
     }
 }

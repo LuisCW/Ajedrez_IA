@@ -1,282 +1,148 @@
 """
-Script principal para entrenar y ejecutar la IA de ajedrez
+IA de ajedrez que juega como un humano por niveles (PyTorch).
 
 Uso:
-    python main_ai.py train          - Entrenar el modelo
-    python main_ai.py play           - Jugar contra la IA (modo interactivo)
-    python main_ai.py server         - Iniciar servidor para conexión con Java
-    python main_ai.py stats          - Ver estadísticas de partidas
+    python main_ai.py server                 Inicia el servidor para el juego Java (puerto 5555)
+    python main_ai.py server --no-learning   Igual, pero sin aprender de las partidas
+    python main_ai.py prepare-data --input <.pgn.zst o URL> [--out data/shards] [--per-bucket N] [--max-games N]
+    python main_ai.py replay [--shards data/shards] [--out data/replay.npz] [--n 200000]
+    python main_ai.py train [--shards data/shards] [--out models/chess_human_base.pt] [--epochs 3] ...
+    python main_ai.py evaluate [--shards data/shards]    Acierto de la jugada humana por Elo
+    python main_ai.py stats                  Modelo activo, niveles y perfiles de jugadores
+    python main_ai.py server --no-db         Servidor sin PostgreSQL (solo archivos de games_data/)
+
+Base de datos PostgreSQL (opcional, configurada en .env):
+    python main_ai.py db setup               Crea usuario, base de datos y tablas
+    python main_ai.py db migrate             Importa las partidas y perfiles de games_data/
+    python main_ai.py db import-lichess --input <.pgn.zst o URL> [...]   Catálogo de Lichess
+    python main_ai.py db export --out data/shards_db [--per-bucket N] [--exclude-used] ...
+    python main_ai.py db import-run --model models/chess_human_base.pt   Registra un modelo de Colab
+    python main_ai.py db stats               Resumen de lo guardado
+
+El entrenamiento grande está pensado para GPU: ver notebooks/entrenar_lichess_colab.ipynb
 """
 
-import sys
 import os
-import numpy as np
+import sys
 
-# Agregar directorio actual al path
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+os.chdir(ROOT)
 
-from ai_chess.neural_network import ChessNeuralNetwork
-from ai_chess.game_recorder import GameRecorder
-from ai_chess.trainer import ChessTrainer
-from ai_chess.java_bridge import start_bridge_server
-from ai_chess.tactical_evaluator import TacticalEvaluator
-from ai_chess.board_representation import ChessBoardEncoder
-
-
-# =====================================================
-# ENTRENAMIENTO
-# =====================================================
-
-def train_model():
-    print("=" * 60)
-    print("ENTRENAMIENTO DE IA DE AJEDREZ")
-    print("=" * 60)
-
-    recorder = GameRecorder('games_data')
-    games = recorder.load_all_games()
-
-    if len(games) == 0:
-        print("\nNo hay partidas guardadas para entrenar.")
-        print("Primero juega algunas partidas para generar datos.")
-        return
-
-    print(f"\nPartidas disponibles: {len(games)}")
-    print(recorder.get_statistics())
-
-    print("\nCreando modelo de red neuronal...")
-    model = ChessNeuralNetwork(num_filters=128, num_residual_blocks=5)
-    model.compile_model(learning_rate=0.001)
-    model.get_model_summary()
-
-    trainer = ChessTrainer(model, recorder)
-    epochs = int(input("\nÉpocas [50]: ").strip() or "50")
-
-    history = trainer.train(epochs=epochs, batch_size=32, validation_split=0.2)
-
-    if history:
-        trainer.evaluate()
-        model_path = trainer.save_trained_model()
-        print(f"\n✓ Modelo guardado en: {model_path}")
-        try:
-            trainer.plot_training_history(history)
-        except Exception as e:
-            print(f"No se pudo generar gráfica: {e}")
-
-
-# =====================================================
-# SERVIDOR JAVA
-# =====================================================
-
-def start_server():
-    print("=" * 60)
-    print("SERVIDOR DE IA - BRIDGE JAVA-PYTHON")
-    print("=" * 60)
-
-    model_dir = 'models'
-    if not os.path.exists(model_dir):
-        os.makedirs(model_dir)
-        print(f"\nCreado directorio: {model_dir}")
-
-    models = [f for f in os.listdir(model_dir) if f.endswith('.keras')]
-    if len(models) == 0:
-        print("\n⚠️  No se encontraron modelos entrenados.")
-        print("Ejecuta primero: python main_ai.py train")
-        return
-
-    print(f"\n✓ Modelos encontrados: {len(models)}")
-    for model_file in sorted(models):
-        print(f"  - {model_file}")
-
-    print("\nIniciando servidor en puerto 5555...\n")
-    start_bridge_server(port=5555)
-
-
-# =====================================================
-# ESTADÍSTICAS
-# =====================================================
-
-def show_stats():
-    print("=" * 60)
-    print("ESTADÍSTICAS DE PARTIDAS")
-    print("=" * 60)
-
-    recorder = GameRecorder('games_data')
-    print(recorder.get_statistics())
-
-    games = recorder.load_all_games()
-    if games:
-        print("\nÚltimas 5 partidas:")
-        print("-" * 60)
-        for i, game in enumerate(games[-5:], 1):
-            meta = game['metadata']
-            print(f"{i}. {meta['date'][:10]} - {meta['player_white']} vs {meta['player_black']}")
-            print(f"   Resultado: {meta['result']}, Movimientos: {len(game['moves'])}")
-
-
-# =====================================================
-# SELECCIÓN DE MOVIMIENTO MEJORADA
-# =====================================================
-
-def select_best_move(board_state, legal_moves, is_white_turn, neural_network, temperature=0.8):
-    """
-    Selecciona el mejor movimiento con robustez frente a fallos de la red o del bridge.
-    - Usa evaluación táctica para forzar rescates si existen.
-    - Intenta usar la red neuronal; si falla, hace fallback al mejor movimiento táctico.
-    """
-    # 1) Evaluación táctica inicial (filtro)
-    filtered_moves = TacticalEvaluator.filter_bad_moves(
-        board_state,
-        legal_moves,
-        is_white_turn,
-        threshold=-2.0
-    )
-
-    if not filtered_moves:
-        print("⚠️  select_best_move: No hay movimientos filtrados 'buenos'; usando todos los legales como fallback táctico.")
-        filtered_moves = [(move, 0.0) for move in legal_moves]
-
-    # Ordenar por puntuación táctica descendente
-    filtered_moves.sort(key=lambda x: x[1], reverse=True)
-    best_tactical_move, best_score = filtered_moves[0]
-
-    # Si hay una señal táctica muy fuerte, elegirla directamente
-    if best_score > 3:
-        print(f"🧠 select_best_move: Movimiento táctico forzado seleccionado: {best_tactical_move} (score={best_score:.2f})")
-        move_index = ChessBoardEncoder.encode_move(best_tactical_move[0], best_tactical_move[1])
-        return move_index, best_score / 10.0, best_tactical_move
-
-    # 2) Preparar entrada para la red neuronal
-    board_tensor = ChessBoardEncoder.board_to_tensor(board_state)
-
-    legal_moves_mask = np.zeros(4096, dtype=np.float32)
-    for (move, tactical_score) in filtered_moves:
-        move_idx = ChessBoardEncoder.encode_move(move[0], move[1])
-        if 0 <= move_idx < 4096:
-            legal_moves_mask[move_idx] = 1.0 + max(0, tactical_score * 0.1)
-
-    # Evitar NaNs y suma cero
-    mask_sum = np.sum(legal_moves_mask)
-    if np.isnan(mask_sum) or mask_sum == 0:
-        print("⚠️ select_best_move: máscara inválida (NaN o suma=0). Reconstruyendo máscara uniforme sobre movimientos legales.")
-        legal_moves_mask = np.zeros(4096, dtype=np.float32)
-        for move in legal_moves:
-            move_idx = ChessBoardEncoder.encode_move(move[0], move[1])
-            if 0 <= move_idx < 4096:
-                legal_moves_mask[move_idx] = 1.0
-        legal_moves_mask /= np.sum(legal_moves_mask)
-    else:
-        legal_moves_mask /= mask_sum
-
-    # Reducir temperatura si la mejor puntuación táctica indica peligro
-    if best_score < -1.5:
-        temperature = 0.5
-        print("🔥 select_best_move: Posición crítica detectada — reduciendo aleatoriedad")
-
-    # 3) Llamada protegida a la red neuronal (puede fallar o devolver formato inesperado)
+for _stream in (sys.stdout, sys.stderr):
     try:
-        move_index, value = neural_network.predict_move(
-            board_tensor,
-            legal_moves_mask,
-            temperature=temperature
-        )
-    except Exception as e:
-        print(f"❌ select_best_move: Exception al llamar a predict_move -> {e}")
-        move_index = None
-        value = None
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
 
-    # 4) Validar la salida de la red
-    valid_move = True
-    decoded_move = None
 
-    if not isinstance(move_index, (int, np.integer)) or move_index is None:
-        print(f"❌ select_best_move: predict_move devolvió move_index inválido: {move_index!r}")
-        valid_move = False
+def cmd_server(args):
+    from ai_chess.server import start_server
+
+    start_server(learning="--no-learning" not in args, use_db="--no-db" not in args)
+
+
+def cmd_prepare_data(args):
+    from ai_chess import lichess_data
+
+    lichess_data.main(["prepare", *args])
+
+
+def cmd_replay(args):
+    from ai_chess import lichess_data
+
+    lichess_data.main(["replay", *args])
+
+
+def cmd_train(args):
+    from ai_chess import train
+
+    train.main(args)
+
+
+def cmd_evaluate(args):
+    from ai_chess import dataset
+    from ai_chess.engine import ChessEngine
+    from ai_chess.train import evaluate, print_accuracy_table
+
+    shards_dir = args[args.index("--shards") + 1] if "--shards" in args else os.path.join("data", "shards")
+    shards = dataset.list_shards(shards_dir, "val")
+    if not shards:
+        print(f"No hay shards val_*.npz en {shards_dir}")
+        return
+    engine = ChessEngine()
+    print(f"Modelo: {engine.source}")
+    metrics = evaluate(engine.model, dataset.concat([dataset.load_arrays(p) for p in shards]))
+    print_accuracy_table(metrics)
+
+    from ai_chess.db import Database, database_url, safe_call
+    from ai_chess.lichess_catalog import read_export_id
+
+    db = Database.from_env() if database_url() else None
+    if db is not None:
+        run_id = safe_call(db, "registrar la evaluación", db.record_run, "evaluate", metrics,
+                           model_id=engine.base_id, model_path=engine.source,
+                           export_id=read_export_id(shards_dir), params={"shards": os.path.abspath(shards_dir)})
+        if run_id:
+            print(f"Evaluación registrada en PostgreSQL (#{run_id})")
+
+
+def cmd_stats(args):
+    import json
+
+    from ai_chess.engine import ChessEngine, describe_levels
+    from ai_chess.model import count_parameters
+
+    engine = ChessEngine()
+    print(f"Modelo activo : {engine.source} ({count_parameters(engine.model):,} parámetros)")
+    print(f"Entrenado     : {'sí' if engine.trained else 'NO (falta models/chess_human_base.pt)'}")
+    print(f"Buffer Lichess: {'sí' if os.path.exists(os.path.join('data', 'replay.npz')) else 'no (data/replay.npz)'}")
+    print("\nNiveles:")
+    print(describe_levels())
+
+    profiles_path = os.path.join("games_data", "player_profiles.json")
+    if os.path.exists(profiles_path):
+        with open(profiles_path, "r", encoding="utf-8") as handle:
+            profiles = json.load(handle)
+        print("\nJugadores:")
+        for name, profile in profiles.items():
+            print(f"  {name}: Elo estimado {profile['elo']} ({profile['games']} partidas)")
+    games_dir = "games_data"
+    if os.path.isdir(games_dir):
+        games = [f for f in os.listdir(games_dir) if f.startswith("game_") and f.endswith(".json")]
+        print(f"\nPartidas guardadas: {len(games)}")
+
+    from ai_chess.db import database_url
+
+    if database_url():
+        print("\nPostgreSQL configurado: más detalle con  python main_ai.py db stats")
     else:
-        # Decodificar y validar coordenadas
-        try:
-            decoded_move = ChessBoardEncoder.decode_move(int(move_index))
-            ((fr, fc), (tr, tc)) = decoded_move
-            coords_ok = all(0 <= x < 8 for x in [fr, fc, tr, tc])
-            if not coords_ok:
-                print(f"❌ select_best_move: decoded_move fuera de rango: {decoded_move}")
-                valid_move = False
-        except Exception as e:
-            print(f"❌ select_best_move: Error decodificando move_index -> {e}")
-            valid_move = False
-
-    # 5) Si la red devolvió algo inválido, fallback al mejor movimiento táctico
-    if not valid_move:
-        print("↩️ select_best_move: Fallback al mejor movimiento táctico filtrado.")
-        best_move = best_tactical_move
-        move_index = ChessBoardEncoder.encode_move(best_move[0], best_move[1])
-        # Estimar un 'value' razonable a partir de la puntuación táctica
-        value = best_score / 10.0 if best_score is not None else 0.0
-        decoded_move = best_move
-        return move_index, value, decoded_move
-
-    # 6) Todo OK — devolver lo elegido por la red
-    print(f"✅ select_best_move: Red neuronal devolvió move_index={move_index}, move={decoded_move}, value={value}")
-    return int(move_index), float(value) if value is not None else 0.0, decoded_move
+        print("\nPostgreSQL sin configurar (opcional): copia .env.example a .env y ejecuta  python main_ai.py db setup")
 
 
-# =====================================================
-# PARTIDA DE EJEMPLO
-# =====================================================
+def cmd_db(args):
+    from ai_chess import db_cli
 
-def create_sample_game():
-    print("Creando partida de ejemplo...")
-    recorder = GameRecorder('games_data')
-    recorder.start_new_game('Humano', 'IA')
-
-    initial_board = """
-rnbqkbnr
-pppppppp
-........
-........
-........
-........
-PPPPPPPP
-RNBQKBNR
-    """
-
-    moves = [
-        ((6, 4), (4, 4), 'white'),  # e2-e4
-        ((1, 4), (3, 4), 'black'),  # e7-e5
-        ((7, 6), (5, 5), 'white'),  # Ng1-f3
-        ((0, 1), (2, 2), 'black'),  # Nb8-c6
-        ((7, 5), (4, 2), 'white'),  # Bf1-c4
-    ]
-
-    for move_from, move_to, color in moves:
-        recorder.record_move(initial_board, move_from, move_to, color)
-
-    recorder.end_game('draw')
-    print("Partida de ejemplo creada.")
+    db_cli.main(args)
 
 
-# =====================================================
-# MAIN
-# =====================================================
+COMMANDS = {
+    "server": cmd_server,
+    "prepare-data": cmd_prepare_data,
+    "replay": cmd_replay,
+    "train": cmd_train,
+    "evaluate": cmd_evaluate,
+    "stats": cmd_stats,
+    "db": cmd_db,
+}
+
 
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv) < 2 or sys.argv[1].lower() not in COMMANDS:
         print(__doc__)
         return
-
-    command = sys.argv[1].lower()
-
-    if command == 'train':
-        train_model()
-    elif command == 'server':
-        start_server()
-    elif command == 'stats':
-        show_stats()
-    elif command == 'sample':
-        create_sample_game()
-    else:
-        print(f"Comando desconocido: {command}")
-        print(__doc__)
+    COMMANDS[sys.argv[1].lower()](sys.argv[2:])
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

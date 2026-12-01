@@ -1,456 +1,280 @@
-# ♟️ Ajedrez 3D con Inteligencia Artificial
+# ♟️ Ajedrez 3D con una IA que juega como un humano
 
 <div align="center">
 
 ![Java](https://img.shields.io/badge/Java-21-orange?style=for-the-badge&logo=openjdk)
-![Python](https://img.shields.io/badge/Python-3.11-blue?style=for-the-badge&logo=python)
-![TensorFlow](https://img.shields.io/badge/TensorFlow-2.15-orange?style=for-the-badge&logo=tensorflow)
-![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
+![Python](https://img.shields.io/badge/Python-3.10+-blue?style=for-the-badge&logo=python)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.x-red?style=for-the-badge&logo=pytorch)
+![Docker](https://img.shields.io/badge/Docker-listo-2496ED?style=for-the-badge&logo=docker)
+![License](https://img.shields.io/badge/Licencia-MIT-green?style=for-the-badge)
 
-**Un juego de ajedrez 3D completo con 8 niveles de IA entrenados con redes neuronales profundas**
+**Juego de ajedrez 3D con una red neuronal entrenada con partidas reales de Lichess que imita a jugadores de distintos niveles de Elo y aprende de cada partida contra ti.**
 
-[🎮 Características](#-características) • [🚀 Instalación](#-instalación-rápida) • [🤖 IA](#-inteligencia-artificial) • [📖 Documentación](#-documentación)
+📄 [Artículo del proyecto (PDF)](docs/Articulo_Ajedrez_IA.pdf) · 🐳 [Ejecutar con Docker](#-ejecutar-con-docker-recomendado) · 🔁 [Reproducir los resultados](#-reproducir-los-resultados-del-artículo)
 
 </div>
 
 ---
 
-## 📋 Descripción
+## Contenido
 
-Sistema de ajedrez 3D profesional con inteligencia artificial basada en **TensorFlow** y **redes neuronales profundas**. Incluye 8 niveles de dificultad desde principiante hasta nivel Magnus Carlsen (campeón mundial).
-
-### ✨ Características Principales
-
-- 🎮 **Gráficos 3D** con motor JMonkeyEngine
-- 🤖 **8 Niveles de IA** entrenados con aprendizaje profundo
-- 🧠 **TensorFlow 2.15** con redes neuronales convolucionales
-- 📊 **Evaluación táctica** avanzada en tiempo real
-- 💾 **Guardado automático** de partidas en formato JSON
-- 🌐 **Dos modos de despliegue**: Local (Socket) y Cloud (AWS Lambda)
-- 🎯 **Sistema ELO** de 800 a 2850
-- ♟️ **Reglas completas** de ajedrez (enroque, en passant, promoción)
+- [Qué hace](#-qué-hace)
+- [Resultados](#-resultados)
+- [Ejecutar con Docker (recomendado)](#-ejecutar-con-docker-recomendado)
+- [Ejecutar sin Docker](#-ejecutar-sin-docker)
+- [Cómo funciona la IA](#-cómo-funciona-la-ia)
+- [Reproducir los resultados del artículo](#-reproducir-los-resultados-del-artículo)
+- [Estructura del proyecto](#-estructura-del-proyecto)
+- [Protocolo del servidor de IA](#-protocolo-del-servidor-de-ia)
+- [Autores](#-autores)
 
 ---
 
-## 🎮 Características
+## 🎯 Qué hace
 
-### Niveles de Dificultad
+Los motores de ajedrez clásicos juegan para ganar, y "bajarles el nivel" con jugadas al azar produce errores que ningún humano cometería. Este proyecto entrena **una sola red** que recibe la posición **y el Elo que debe imitar**: pedirle "juega como un 900" o "como un 2000" produce las jugadas, y los errores, típicos de ese nivel.
 
-| Nivel | ELO | Descripción | Características |
-|-------|-----|-------------|-----------------|
-| **Fácil** | ~800 | Principiante amigable | Alta aleatoriedad, errores frecuentes |
-| **Medio** | ~1400 | Jugador intermedio | Juego sólido con errores menores |
-| **Difícil** | ~1800 | Jugador avanzado | Estrategia competente, pocos errores |
-| **Muy Difícil** | ~2200 | Nivel de torneo | Juego profesional, apertura sólida |
-| **Legendario** | ~2600 | Gran Maestro | Cálculo profundo, sin errores |
-| **Extremo** | ~2850 | Magnus Carlsen | Entrenado con partidas del campeón mundial |
+- **Juego 3D** en Java (JMonkeyEngine): reglas completas (enroque, al paso, promoción, tablas), reloj, historial de jugadas y piezas modeladas en 3D.
+- **IA en Python (PyTorch)**: red residual condicionada por Elo, entrenada con más de 30 millones de posiciones de Lichess en una GPU gratuita de Google Colab.
+- **Estima tu nivel** a partir de tus jugadas y lo guarda en tu perfil.
+- **Aprende tras cada partida**: tus jugadas, etiquetadas con tu Elo estimado, afinan la red sin olvidar lo aprendido de Lichess; el nivel *Personalizado* aprende además tu estilo.
+- **PostgreSQL** (opcional) guarda partidas, jugadas, la evolución de tu Elo y cada ajuste de la red.
 
-### Características Técnicas
+### Niveles
 
-#### 🎨 Interfaz Gráfica
-- Motor 3D: **JMonkeyEngine 3.5.2**
-- Rotación libre de cámara
-- Detección de piezas con raycast
-- Animaciones suaves
-- Tema moderno con FlatLaf
+| Nivel | Imita a un jugador de | Cómo elige la jugada |
+|---|---|---|
+| **Fácil** | ~800 Elo | Muestrea la política de un principiante, con sus errores |
+| **Medio** | ~1200 Elo | Jugador de club ocasional |
+| **Difícil** | ~1600 Elo | Jugador de club sólido, algo menos de aleatoriedad |
+| **Muy difícil** | ~2000 Elo | Jugador fuerte, poca aleatoriedad |
+| **Legendario** | ~2300 Elo | Comprueba sus 5 mejores candidatas con la cabeza de valor |
+| **Extremo** | ~2500 Elo | Mira además la mejor respuesta del rival; casi determinista |
+| **Personalizado** | tú | Tu "vector de estilo", entrenado solo con tus partidas |
 
-#### 🧠 Inteligencia Artificial
-- **Red Neuronal**: Convolucional profunda
-- **Entrada**: Representación 8x8x12 del tablero
-- **Capas**: 
-  - Convolucionales (64, 128, 256 filtros)
-  - Dropout para regularización
-  - Dense layers con 512 y 256 neuronas
-- **Salida**: 4096 movimientos posibles (64x64)
-- **Entrenamiento**: ~50,000 partidas profesionales
-
-#### 📊 Evaluación
-- Valoración posicional
-- Control del centro
-- Desarrollo de piezas
-- Seguridad del rey
-- Estructura de peones
-- Movilidad de piezas
+> Una red de imitación de este tamaño juega de forma creíble hasta ~1900–2000 Elo. *Legendario* y *Extremo* son claramente más fuertes que el resto, pero no llegan al nivel de un Gran Maestro.
 
 ---
 
-## 🚀 Instalación Rápida
+## 📊 Resultados
 
-### Requisitos Previos
+La métrica es el **acierto top-1**: el porcentaje de posiciones en las que la jugada más probable de la red coincide con la que hizo el humano. Como referencia, los modelos Maia (McIlroy-Young et al., 2020) rondan el 50 %.
 
-- **Java 21+** ([Descargar Adoptium JDK](https://adoptium.net/))
-- **Python 3.9+** ([Descargar Python](https://www.python.org/downloads/))
-- **Git** ([Descargar Git](https://git-scm.com/))
+| Modelo | Red | Datos de entrenamiento | Validación independiente (2013) | Validación del mes (2024) |
+|---|---|---|---|---|
+| Prueba de humo (CPU) | 96×6 | 660 mil posiciones, 120 pasos | 11,4 % | — |
+| Solo CPU (4 h) | 96×6 | 866 mil posiciones | 27,7 % | — |
+| r1 | 96×6 | Lichess 2024-01 | 46,3 % | 45,7 % |
+| r2 | 96×6 | 2024-01 (sigue r1) | 47,5 % | 46,7 % |
+| r3 | 96×6 | 2024-01 (sigue r2) | 48,2 % | 47,0 % |
+| r4 | 96×6 | 2024-02 (sigue r3) | 47,7 % | 47,3 % |
+| r5 | 128×8 | 2024-02 | 47,1 % | 47,3 % |
+| **r6** | **128×8** | **2024-02 + 2024-03 (sigue r5)** | **48,3 %** | **48,7 %** |
 
-### Instalación
+El modelo **r6** (2,76 M de parámetros) es el que trae el juego en `models/chess_human_base.pt`. Responde en 12–214 ms por jugada en una CPU portátil, según el nivel. Detalles, figuras y discusión en el [artículo](docs/Articulo_Ajedrez_IA.pdf).
+
+---
+
+## 🐳 Ejecutar con Docker (recomendado)
+
+No hace falta instalar Java, Python ni PostgreSQL: el contenedor trae el juego, la IA con el modelo r6 y una base de datos, y **se juega desde el navegador**.
+
+**Requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/Mac; en Windows necesita WSL 2) o Docker Engine con Compose (Linux). Unos 3 GB libres.
 
 ```bash
-# 1. Clonar repositorio
+git clone https://github.com/LuisCW/Ajedrez_IA.git
+cd Ajedrez_IA
+docker compose up --build
+```
+
+Cuando aparezca `Ajedrez 3D con IA listo: abre http://localhost:6080`, abre **<http://localhost:6080>** en el navegador. Verás el menú del juego: elige nivel, color y tiempo, y pulsa **Jugar**.
+
+- La primera vez tarda unos 10 minutos en construir la imagen (descarga PyTorch y compila el juego). Las siguientes arranca en segundos.
+- Lo que la IA aprende de tus partidas, tus perfiles y la base de datos se guardan en volúmenes de Docker: sobreviven a `docker compose down`.
+- Si cierras la ventana del juego, el menú se vuelve a abrir solo.
+
+| Acción | Comando |
+|---|---|
+| Arrancar en segundo plano | `docker compose up -d` |
+| Ver los registros | `docker compose logs -f ajedrez` |
+| Detener | `docker compose down` |
+| Borrar también lo aprendido y la base de datos | `docker compose down -v` |
+| Estadísticas de la IA y de los jugadores | `docker compose exec ajedrez .venv/bin/python main_ai.py stats` |
+
+**Opciones** (variables de entorno o un archivo `.env` junto a `docker-compose.yml`):
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `RESOLUCION` | `1600x900` | Tamaño del escritorio virtual |
+| `VNC_PASSWORD` | *(vacía)* | Contraseña para noVNC/VNC. Los puertos solo escuchan en `127.0.0.1` |
+| `POSTGRES_PASSWORD` | `ajedrez` | Contraseña de la base de datos interna (no se expone fuera de Docker) |
+| `JAVA_OPTS` | `-Dajedrez.msaa=0 -Dajedrez.fps=30` | Opciones del juego (antialiasing y tope de imágenes por segundo) |
+
+> **Rendimiento.** Dentro de Docker no hay tarjeta gráfica: el 3D se dibuja por software (Mesa). Es suficiente para jugar al ajedrez, pero se ve más fluido ejecutándolo sin Docker. También puedes conectarte con cualquier cliente VNC a `localhost:5900`.
+
+---
+
+## 💻 Ejecutar sin Docker
+
+**Requisitos:** Java 21+, Maven y Python 3.10+.
+
+```bash
 git clone https://github.com/LuisCW/Ajedrez_IA.git
 cd Ajedrez_IA
 
-# 2. Crear entorno virtual Python
+# IA (Python)
 python -m venv .venv
-.venv\Scripts\activate  # Windows
-source .venv/bin/activate  # Linux/Mac
-
-# 3. Instalar dependencias Python
+.venv\Scripts\activate                 # Windows   (Linux/Mac: source .venv/bin/activate)
+pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 
-# 4. Compilar proyecto Java (requiere Maven)
+# Juego (Java)
 mvn clean package -DskipTests
-
-# 5. ¡Jugar!
-java -jar target/Ajedrez_IA-1.0-SNAPSHOT.jar
-# El servidor Python se inicia automáticamente - no requiere pasos adicionales
-```
-
-> **Nota**: El JAR ahora inicia automáticamente el servidor Python. Solo necesitas hacer doble clic en el JAR o ejecutar el comando anterior.
-
----
-
-## 🎯 Uso
-
-### Ejecución Directa (Recomendado)
-
-El JAR ahora incluye **auto-inicio del servidor Python**. Simplemente ejecuta:
-
-```bash
-# Windows/Linux/Mac
 java -jar target/Ajedrez_IA-1.0-SNAPSHOT.jar
 ```
 
-El juego automáticamente:
-1. ✅ Detecta si Python está instalado
-2. ✅ Inicia el servidor de IA en `localhost:5555`
-3. ✅ Conecta automáticamente
-4. ✅ Cierra el servidor al salir
+El juego arranca solo el servidor de IA con el Python de `.venv` (en Windows también sirve `run_ajedrez.bat`). Para lanzarlo a mano: `python main_ai.py server`.
 
-**No necesitas iniciar manualmente ningún servidor** 🎉
-
-### Script Tradicional (Opcional)
-
-También puedes usar el script tradicional:
+**PostgreSQL (opcional).** Sin base de datos todo funciona igual y las partidas se guardan en `games_data/`. Para activarla:
 
 ```bash
-# Iniciar servidor y juego automáticamente
-.\run_ajedrez.bat  # Windows
-./run_ajedrez.sh   # Linux/Mac
+copy .env.example .env          # Linux/Mac: cp .env.example .env   — y pon tus contraseñas
+python main_ai.py db setup      # crea el usuario, las bases ajedrez_ia y ajedrez_ia_test y las tablas
+python main_ai.py db migrate    # importa lo que ya hubiera en games_data/
 ```
 
-### Modo Cloud (AWS Lambda)
-
-Configurar `ai_config.properties`:
-```properties
-ai.mode=lambda
-ai.endpoint=https://tu-lambda-url.amazonaws.com/
-```
-
-Desplegar Lambda:
-```bash
-.\deploy_lambda_docker.ps1
-```
+**Pruebas:** `python -m pytest tests` (las de base de datos se saltan si no hay PostgreSQL configurado).
 
 ---
 
-## 🤖 Inteligencia Artificial
+## 🧠 Cómo funciona la IA
 
-### Arquitectura de la Red Neuronal
-
-```python
-Model: "chess_neural_network"
-_________________________________________________________________
-Layer (type)                Output Shape              Param #   
-=================================================================
-conv2d_1 (Conv2D)          (None, 8, 8, 64)          7,040     
-batch_normalization_1       (None, 8, 8, 64)          256       
-conv2d_2 (Conv2D)          (None, 8, 8, 128)         73,856    
-batch_normalization_2       (None, 8, 8, 128)         512       
-conv2d_3 (Conv2D)          (None, 8, 8, 256)         295,168   
-global_average_pooling2d    (None, 256)               0         
-dense_1 (Dense)            (None, 512)               131,584   
-dropout_1 (Dropout)        (None, 512)               0         
-dense_2 (Dense)            (None, 256)               131,328   
-dropout_2 (Dropout)        (None, 256)               0         
-output (Dense)             (None, 4096)              1,052,672 
-=================================================================
-Total params: 1,692,416 (6.5 MB)
-Trainable params: 1,692,032
-Non-trainable params: 384
+```
+posición: 20 planos de 8×8 ──► convolución 3×3 ──► 8 bloques residuales ──┬──► política: 64×64 = 4096 jugadas
+(vista desde quien mueve)                           (128 canales)          ├──► coronación: 4 piezas
+                                                         ▲                 └──► resultado: derrota / tablas / victoria
+Elo propio ──┐                                           │
+             ├──► embeddings (2×32) + MLP ──► c ──► FiLM: (1+γ)·h + β en cada bloque
+Elo rival ───┘
 ```
 
-### Proceso de Decisión
+- **Entrada.** 12 planos de piezas, 4 de enroque, 1 de captura al paso, 2 de la última jugada y 1 constante. Si mueven las negras el tablero se refleja, así la red siempre "juega hacia arriba".
+- **Condicionamiento por Elo (FiLM).** 18 cubos de 100 puntos (<800 … ≥2400) para quien mueve y para el rival, más un índice para el jugador personalizado. Su vector modula cada bloque residual por canal; FiLM empieza en cero, así que al inicio la red es una ResNet normal.
+- **Datos.** Partidas de [Lichess](https://database.lichess.org) puntuadas, blitz/rápidas/clásicas, sin bots y sin jugadas con menos de 30 s en el reloj; 600 000 posiciones por cubo de Elo para que los niveles escasos no queden ahogados por los intermedios.
+- **Entrenamiento.** Entropía cruzada de política + 0,5 × resultado + 0,25 × coronación; AdamW, lotes de 1024, calentamiento y coseno, precisión mixta; guarda el progreso cada 10 minutos y se reanuda a mitad de un fragmento.
+- **Jugar.** Se enmascaran las jugadas ilegales y se muestrea con la temperatura del nivel; Legendario y Extremo comprueban sus candidatas con la cabeza de resultado.
+- **Aprendizaje tras cada partida** (en segundo plano):
+  1. Guarda la partida y **estima tu Elo** (qué cubo explica mejor tus jugadas, acumulando evidencia entre partidas).
+  2. **Ajuste general:** pocos pasos con tasa baja mezclando 16 de tus jugadas con 48 posiciones de Lichess (`data/replay.npz`) por lote. Si el acierto sobre Lichess cae más de 2 puntos, el cambio se descarta.
+  3. **Ajuste personalizado:** entrena solo tu vector de estilo, con el resto de la red congelada.
 
-1. **Codificación del tablero** → Tensor 8x8x12
-2. **Predicción de la red** → Probabilidades para 4096 movimientos
-3. **Filtrado legal** → Solo movimientos válidos
-4. **Ajuste por dificultad** → Temperatura y fuerza
-5. **Evaluación táctica** → Análisis posicional
-6. **Selección final** → Movimiento óptimo
-
-### Entrenamiento
-
-Los modelos fueron entrenados con:
-- **Dataset**: 50,000+ partidas de maestros (Lichess Elite Database)
-- **Épocas**: 50-100 por nivel
-- **Optimizador**: Adam (lr=0.001)
-- **Loss**: Categorical Crossentropy
-- **Métricas**: Accuracy, Top-5 Accuracy
-- **Validación**: 20% split
+  El modelo base nunca se sobrescribe: lo aprendido va a `models/chess_human_online.pt` y `models/custom_players.pt`. Para volver al estado original basta con borrar esos dos archivos.
 
 ---
 
-## 📂 Estructura del Proyecto
+## 🔁 Reproducir los resultados del artículo
 
-```
-Ajedrez_IA/
-├── src/main/java/com/mycompany/ajedrez_ia/
-│   ├── Ajedrez_IA.java              # Clase principal
-│   ├── TableroAjedrez3D.java        # Lógica del juego
-│   ├── AIClientHybrid.java          # Cliente de IA (Socket/HTTP)
-│   ├── ConfiguracionInicial.java    # Menú de configuración
-│   ├── OverlayUIJME.java            # HUD del juego
-│   └── MenuPausaJME.java            # Menú de pausa
-│
-├── ai_chess/                         # Código Python de IA
-│   ├── __init__.py
-│   ├── neural_network.py            # Red neuronal TensorFlow
-│   ├── board_representation.py      # Codificación del tablero
-│   ├── difficulty_manager.py        # Gestión de dificultades
-│   ├── tactical_evaluator.py        # Evaluación posicional
-│   ├── game_recorder.py             # Guardado de partidas
-│   └── java_bridge.py               # Servidor Socket
-│
-├── models/                           # Modelos entrenados (1.6 GB)
-│   ├── chess_ai_easy.keras
-│   ├── chess_ai_medium.keras
-│   ├── chess_ai_hard.keras
-│   ├── chess_ai_very_hard.keras
-│   ├── chess_ai_legendary.keras
-│   └── chess_ai_extreme_magnus.keras
-│
-├── games_data/                       # Partidas guardadas (JSON)
-├── pom.xml                          # Configuración Maven
-├── requirements.txt                 # Dependencias Python
-├── ai_config.properties             # Configuración de IA
-└── run_ajedrez.bat                  # Script de inicio
-```
+Los pasos, en orden, con el entorno de [Ejecutar sin Docker](#-ejecutar-sin-docker) y PostgreSQL configurado:
 
----
-
-## 🛠️ Tecnologías
-
-### Backend (Java)
-- **Java 21** - Lenguaje principal
-- **JMonkeyEngine 3.5.2** - Motor 3D
-- **Maven** - Gestión de dependencias
-- **FlatLaf** - Look & Feel moderno
-- **JSON** - Comunicación con Python
-
-### IA (Python)
-- **TensorFlow 2.15** - Deep Learning
-- **NumPy 1.26** - Cálculo numérico
-- **python-chess** - Lógica de ajedrez
-- **boto3** - AWS SDK (para Lambda)
-
-### Infraestructura (Opcional)
-- **AWS Lambda** - Serverless compute
-- **AWS S3** - Almacenamiento de modelos
-- **Docker** - Containerización
-
----
-
-## 📊 Rendimiento
-
-### Benchmarks
-
-| Nivel | Tiempo/Movimiento | Memoria RAM | CPU |
-|-------|-------------------|-------------|-----|
-| Fácil | ~50ms | 800 MB | ~15% |
-| Medio | ~80ms | 900 MB | ~20% |
-| Difícil | ~120ms | 1.0 GB | ~30% |
-| Legendario | ~200ms | 1.2 GB | ~40% |
-| Extremo | ~300ms | 1.5 GB | ~50% |
-
-### Requisitos del Sistema
-
-**Mínimos:**
-- CPU: Dual Core 2.0 GHz
-- RAM: 2 GB
-- GPU: Compatible con OpenGL 3.0+
-- Disco: 2 GB libres
-
-**Recomendados:**
-- CPU: Quad Core 3.0 GHz
-- RAM: 4 GB
-- GPU: Dedicada con OpenGL 4.0+
-- Disco: SSD con 3 GB libres
-
----
-
-## 🎓 Documentación
-
-### Configuración
-
-Archivo `ai_config.properties`:
-
-```properties
-# Modo de IA: socket (local) o lambda (cloud)
-ai.mode=socket
-
-# Configuración Socket (modo local)
-ai.host=localhost
-ai.port=5555
-
-# Configuración Lambda (modo cloud)
-ai.endpoint=https://tu-lambda.amazonaws.com/
-
-# Timeout en milisegundos
-ai.timeout=30000
-```
-
-### API del Servidor de IA
-
-#### Solicitar Movimiento
-
-**Request:**
-```json
-{
-  "action": "get_move",
-  "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-  "difficulty": "medium",
-  "player_name": "Luis"
-}
-```
-
-**Response:**
-```json
-{
-  "move": "e2e4",
-  "from": [6, 4],
-  "to": [4, 4],
-  "evaluation": 0.25,
-  "confidence": 0.87,
-  "thinking_time": 0.15
-}
-```
-
-#### Cambiar Dificultad
-
-**Request:**
-```json
-{
-  "action": "set_difficulty",
-  "difficulty": "hard"
-}
-```
-
----
-
-## 🚀 Despliegue en AWS Lambda
-
-### Prerequisitos
-- Docker Desktop
-- AWS CLI configurado
-- Cuenta AWS con permisos Lambda y S3
-
-### Pasos
+**1. Base de datos y catálogo de Lichess** (validación independiente: enero de 2013)
 
 ```bash
-# 1. Construir imagen Docker con dependencias Linux
-.\deploy_lambda_docker.ps1
+python main_ai.py db setup
+python main_ai.py db import-lichess --input https://database.lichess.org/standard/lichess_db_standard_rated_2013-01.pgn.zst
+```
 
-# 2. Subir modelos a S3
-aws s3 sync models/ s3://tu-bucket-modelos/
+Cada partida queda asignada para siempre a entrenamiento o validación (1 de cada 50 a validación), así ningún modelo se evalúa con partidas que vio.
 
-# 3. Actualizar Lambda
-aws lambda update-function-code \
-  --function-name AjedrezIA \
-  --image-uri tu-ecr-repo:latest
+**2. Fragmentos de entrenamiento y validación**
+
+```bash
+python main_ai.py db export --out data/shards_db
+```
+
+**3. Fase en CPU** (resultados parciales: 11,4 % → 27,7 %)
+
+```bash
+python main_ai.py train --shards data/shards_db --out models/chess_human_lichess.pt --batch-size 256 --max-minutes 240
+```
+
+**4. Rondas r1–r6 en GPU.** Abre [`notebooks/ajedrez_ia_rondas.ipynb`](notebooks/ajedrez_ia_rondas.ipynb) en [Google Colab](https://colab.research.google.com) con GPU T4 y ejecuta las celdas en orden. El notebook clona este repositorio, prepara cada mes de Lichess y entrena las seis rondas con la configuración de la tabla de resultados, descargando cada modelo al terminar. (Una sesión gratuita dura ~3 h: el notebook explica cómo seguir en otra sesión.)
+
+**5. Evaluar y registrar cada modelo**
+
+```bash
+# Copia el modelo de la ronda como modelo base y evalúalo sobre la validación de 2013
+copy modelo_r6.pt models\chess_human_base.pt            # Linux/Mac: cp
+python main_ai.py evaluate --shards data/shards_db       # acierto top-1 por cubo de Elo
+python main_ai.py db import-run --model models/chess_human_base.pt
+python main_ai.py db stats                               # compara todos los entrenamientos
+```
+
+> `evaluate` usa el modelo activo del juego: si ya jugaste partidas con ese modelo base, evalúa la versión afinada (`models/chess_human_online.pt`); bórrala para medir solo el modelo base. El número exacto de posiciones de validación puede variar ligeramente porque `db export` incluye también las jugadas de las partidas locales guardadas en la base de datos.
+
+También se puede entrenar con un solo mes de Lichess sin base de datos:
+
+```bash
+python main_ai.py prepare-data --input https://database.lichess.org/standard/lichess_db_standard_rated_2024-01.pgn.zst
+python main_ai.py train --epochs 2
+python main_ai.py replay
+python main_ai.py evaluate
 ```
 
 ---
 
-## 📝 Formato de Partidas Guardadas
+## 📁 Estructura del proyecto
 
-Las partidas se guardan automáticamente en `games_data/` como JSON:
+| Ruta | Contenido |
+|---|---|
+| `src/main/java/…/ajedrez_ia/` | Juego 3D: tablero y reglas (`TableroAjedrez3D`), piezas (`PiezasFactory`), menú, interfaz y cliente de la IA |
+| `ai_chess/encoding.py` | Posición ↔ tensores, jugada ↔ índice, cubos de Elo |
+| `ai_chess/model.py` | Red neuronal (ResNet + FiLM) |
+| `ai_chess/lichess_data.py` | PGN de Lichess → fragmentos de entrenamiento |
+| `ai_chess/lichess_catalog.py`, `db.py`, `db_cli.py`, `schema.sql` | Catálogo de Lichess y registro en PostgreSQL |
+| `ai_chess/train.py`, `dataset.py` | Entrenamiento y evaluación |
+| `ai_chess/engine.py` | Niveles y elección de jugada |
+| `ai_chess/elo_estimator.py`, `online_learner.py` | Estimación del Elo del jugador y aprendizaje tras cada partida |
+| `ai_chess/server.py` | Servidor de IA para el juego |
+| `main_ai.py` | Línea de órdenes (`server`, `train`, `evaluate`, `db …`) |
+| `models/chess_human_base.pt` | Modelo r6 entrenado |
+| `data/replay.npz` | 200 000 posiciones de Lichess para no olvidar al aprender |
+| `notebooks/` | Colab: rondas del artículo y entrenamiento general con Google Drive |
+| `tests/` | Pruebas de la IA, del protocolo y de la base de datos |
+| `docs/` | Artículo (Word y PDF) |
+| `Dockerfile`, `docker-compose.yml`, `docker/` | Contenedor con juego, IA, escritorio en el navegador y PostgreSQL |
+
+---
+
+## 🔌 Protocolo del servidor de IA
+
+Socket TCP en `localhost:5555`, un JSON por línea. Coordenadas del juego: fila 0 = fila 8 del tablero, columna 0 = columna `a`.
 
 ```json
-{
-  "game_id": "game_20251109_193045",
-  "players": {
-    "white": "Luis",
-    "black": "IA (Medio)"
-  },
-  "result": "1-0",
-  "moves": [
-    {
-      "number": 1,
-      "white": "e4",
-      "black": "e5",
-      "evaluation": 0.2,
-      "time": 1.2
-    }
-  ],
-  "difficulty": "medium",
-  "duration_seconds": 450,
-  "final_fen": "..."
-}
+{"command": "get_move",
+ "board_state": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+ "legal_moves": [{"from": [1, 4], "to": [3, 4]}],
+ "difficulty": "medium"}
 ```
 
----
+```json
+{"status": "ok", "move": {"from": [1, 4], "to": [3, 4]}, "promotion": null, "uci": "e7e5",
+ "evaluation": -0.05, "confidence": 0.31, "difficulty": "Medio"}
+```
 
-## 🤝 Contribuir
-
-Las contribuciones son bienvenidas:
-
-1. Fork el proyecto
-2. Crea una rama (`git checkout -b feature/AmazingFeature`)
-3. Commit tus cambios (`git commit -m 'Add AmazingFeature'`)
-4. Push a la rama (`git push origin feature/AmazingFeature`)
-5. Abre un Pull Request
+Otros comandos: `ping`, `start_game`, `record_move`, `end_game`, `change_difficulty`, `evaluate_position`, `shutdown`. El registro del servidor está en `logs/ai_server.log`.
 
 ---
 
-## 📜 Licencia
+## 👥 Autores
 
-Este proyecto está bajo la Licencia MIT - ver el archivo [LICENSE](LICENSE) para detalles.
-
----
-
-## 👨‍💻 Autor
-
-**Luis CW**
-- GitHub: [@LuisCW](https://github.com/LuisCW)
-
----
+**Luis Gabriel Peraza Muñoz** ([@LuisCW](https://github.com/LuisCW)), **Santiago Casas Moreno** y **Sergio Carrillo Cabrera** — Universidad Nacional de Colombia.
 
 ## 🙏 Agradecimientos
 
-- **JMonkeyEngine** - Motor 3D excepcional
-- **TensorFlow** - Framework de Deep Learning
-- **Lichess** - Base de datos de partidas
-- **Magnus Carlsen** - Inspiración para el nivel extremo
+- [Lichess](https://lichess.org) por su base de datos abierta de partidas.
+- [Maia Chess](https://maiachess.com), cuya idea de imitar a humanos por nivel de Elo inspira este modelo.
+- [JMonkeyEngine](https://jmonkeyengine.org).
 
----
+## 📜 Licencia
 
-## 📸 Screenshots
-
-### Tablero 3D
-![Tablero 3D](docs/images/tablero.png)
-
-### Menú de Configuración
-![Configuración](docs/images/config.png)
-
-### Análisis de Partida
-![Análisis](docs/images/analisis.png)
-
----
-
-<div align="center">
-
-**¿Te gustó el proyecto? Dale una ⭐ en GitHub!**
-
-[🏠 Inicio](#️-ajedrez-3d-con-inteligencia-artificial) • [📖 Documentación](#-documentación) • [🤝 Contribuir](#-contribuir)
-
-</div>
+MIT — ver [LICENSE](LICENSE).

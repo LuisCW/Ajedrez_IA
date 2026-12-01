@@ -1,0 +1,19 @@
+# Solo se copian al contenedor: pom.xml, src/, requirements.txt, main_ai.py, ai_chess/,
+# models/chess_human_base.pt, data/replay.npz y docker/
+.git
+.venv
+.env
+target
+logs
+games_data
+docs
+notebooks
+tests
+data/*
+!data/replay.npz
+models/*
+!models/chess_human_base.pt
+**/__pycache__
+.pytest_cache
+.vscode
+.idea

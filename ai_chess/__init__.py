@@ -1,2 +1,3 @@
-# AI Chess Module
-__version__ = "1.0.0"
+"""IA de ajedrez que imita a jugadores humanos por nivel (PyTorch)."""
+
+__version__ = "2.0.0"

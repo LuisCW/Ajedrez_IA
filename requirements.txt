@@ -1,9 +1,12 @@
-# Ajedrez_IA - Dependencias Python
-# Python 3.9+ requerido
+# Ajedrez_IA - Dependencias Python (3.10+)
+#
+# PyTorch solo CPU (más ligero):
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
 
-# Deep Learning
-tensorflow==2.15.0
-numpy>=1.24.0,<2.0.0
-
-# Utilidades
-python-chess==1.999
+torch>=2.2
+numpy>=1.24
+chess>=1.10          # python-chess
+zstandard>=0.22      # leer los .pgn.zst de Lichess
+psycopg[binary]>=3.2 # PostgreSQL (opcional: registro de partidas y catálogo de Lichess)
+pytest>=8.0          # solo para ejecutar tests/

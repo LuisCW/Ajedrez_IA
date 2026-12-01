@@ -96,11 +96,43 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     private static final float ALTURA_CASILLA = 0.02f;
 
     // Colores para las casillas
-    private static final ColorRGBA COLOR_BLANCO = new ColorRGBA(0.9f, 0.9f, 0.8f, 1.0f);
-    private static final ColorRGBA COLOR_NEGRO = new ColorRGBA(0.4f, 0.3f, 0.2f, 1.0f);
-    private static final ColorRGBA COLOR_BASE = new ColorRGBA(0.35f, 0.2f, 0.05f, 1.0f);
-    private static final ColorRGBA COLOR_SELECCION = new ColorRGBA(0.9f, 0.6f, 0.1f, 1.0f);
-    private static final ColorRGBA COLOR_MOVIMIENTO_POSIBLE = new ColorRGBA(0.1f, 0.9f, 0.1f, 1.0f);
+    private static final ColorRGBA COLOR_BLANCO = new ColorRGBA(0.93f, 0.85f, 0.70f, 1.0f);   // arce
+    private static final ColorRGBA COLOR_NEGRO = new ColorRGBA(0.47f, 0.29f, 0.17f, 1.0f);    // nogal
+    private static final ColorRGBA COLOR_BASE = new ColorRGBA(0.20f, 0.11f, 0.06f, 1.0f);     // marco
+    private static final ColorRGBA COLOR_MESA = new ColorRGBA(0.11f, 0.12f, 0.15f, 1.0f);
+    private static final ColorRGBA COLOR_FONDO = new ColorRGBA(0.075f, 0.085f, 0.11f, 1.0f);
+    private static final float ALTURA_MARCADOR = ALTURA_CASILLA / 2 + 0.0015f;
+    private static final int MUESTRAS_ANTIALIAS = Integer.getInteger("ajedrez.msaa", 4);
+    /** Tope de imágenes por segundo (-1 = sin tope). En Docker se dibuja por software y conviene limitarlo. */
+    private static final int FPS_MAXIMOS = Integer.getInteger("ajedrez.fps", -1);
+
+    // Marcadores sobre el tablero: selección, jugadas posibles, última jugada y jaque
+    private Node nodoMarcadores;
+    private Geometry marcadorSeleccion;
+    private Geometry marcadorUltimaDesde;
+    private Geometry marcadorUltimaHasta;
+    private Geometry marcadorJaque;
+    private com.jme3.scene.Mesh mallaPunto;
+    private com.jme3.scene.Mesh mallaAnillo;
+    private Material materialPunto;
+    private Material materialAnillo;
+    private final List<Geometry> marcadoresMovimiento = new ArrayList<>();
+    private int[] ultimaJugadaDesde = null;
+    private int[] ultimaJugadaHasta = null;
+
+    // Piezas deslizándose hacia su casilla
+    private static final class Deslizamiento {
+        Spatial pieza;
+        Vector3f desde;
+        Vector3f hasta;
+        float altura;
+        float progreso;
+    }
+    private final List<Deslizamiento> deslizamientos = new ArrayList<>();
+    private static final float DURACION_DESLIZAMIENTO = 0.28f;
+
+    // Historial de jugadas para el panel lateral
+    private final List<String> historialJugadas = new ArrayList<>();
 
     // Opciones de juego
     private String dificultad = "Intermedio";
@@ -115,6 +147,8 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     private boolean aiPlaysWhite = false;
     private String playerName = "Jugador";
     private boolean aiMoving = false;
+    private String promocionIA = null;          // pieza que elige la IA al coronar
+    private volatile boolean finPartidaNotificado = false;
     private boolean jugadorVistaDesdeNegras = false;
 
     // Nodos para organizar piezas
@@ -138,11 +172,8 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     private int filaOrigen = -1;
     private int columnaOrigen = -1;
     private boolean movimientoEnProgreso = false;
-    private Material materialCasillaSeleccionada;
-    private Material materialMovimientoPosible;
 
     // Lista de casillas resaltadas para movimientos posibles
-    private List<Geometry> casillasResaltadas = new ArrayList<>();
 
     // Control de turnos
     private boolean turnoBlancas = true;
@@ -271,6 +302,8 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     settings.setWidth(1280);
     settings.setHeight(720);
     settings.setFullscreen(false);
+    settings.setSamples(MUESTRAS_ANTIALIAS);   // suaviza los bordes dentados (-Dajedrez.msaa=0 lo desactiva)
+    settings.setFrameRate(FPS_MAXIMOS);
     settings.setSettingsDialogImage(null);
     settings.setUseInput(true);
     setSettings(settings);
@@ -335,7 +368,10 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
         overlayUI.setBlancasTimer(String.format("%d:%02d", (int)(tiempoBlancas/60), (int)(tiempoBlancas%60)));
         overlayUI.setNegrasTimer(String.format("%d:%02d", (int)(tiempoNegras/60), (int)(tiempoNegras%60)));
 
-        frame.setSize(1280, 720);
+        // Ventana amplia, pero nunca mayor que el área útil de la pantalla
+        java.awt.Rectangle pantalla = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        frame.setSize(Math.min(1380, pantalla.width), Math.min(820, pantalla.height));
+        frame.setMinimumSize(new java.awt.Dimension(900, 560));
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
     });
@@ -357,8 +393,21 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
         cam.setLocation(new Vector3f(0, 3.5f, 5.5f));
         cam.lookAt(new Vector3f(0, 0, 0), Vector3f.UNIT_Y);
         cam.setFrustumPerspective(38f, (float) cam.getWidth() / cam.getHeight(), 0.1f, 30f);
-        viewPort.setBackgroundColor(new ColorRGBA(0.15f, 0.15f, 0.15f, 1.0f));
-        
+        viewPort.setBackgroundColor(COLOR_FONDO);
+
+        // Cámara alternativa para inspeccionar la escena: -Dajedrez.camara=x,y,z,miraX,miraY,miraZ
+        String camaraDebug = System.getProperty("ajedrez.camara");
+        if (camaraDebug != null) {
+            try {
+                String[] v = camaraDebug.split(",");
+                cam.setLocation(new Vector3f(Float.parseFloat(v[0]), Float.parseFloat(v[1]), Float.parseFloat(v[2])));
+                cam.lookAt(new Vector3f(Float.parseFloat(v[3]), Float.parseFloat(v[4]), Float.parseFloat(v[5])),
+                        Vector3f.UNIT_Y);
+            } catch (RuntimeException e) {
+                System.err.println("ajedrez.camara inválida: " + camaraDebug);
+            }
+        }
+
         flyCam.setEnabled(false);
         inputManager.clearMappings();
 
@@ -377,20 +426,6 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
         nodoRaiz.setLocalTranslation(0, -0.02f, 0);
         nodoRaiz.setLocalScale(2.2f);
 
-        // Crear materiales
-        materialCasillaSeleccionada = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-        materialCasillaSeleccionada.setBoolean("UseMaterialColors", true);
-        materialCasillaSeleccionada.setColor("Diffuse", new ColorRGBA(0.10f, 0.14f, 0.22f, 0.90f));
-        materialCasillaSeleccionada.setColor("Ambient", COLOR_SELECCION);
-        materialCasillaSeleccionada.setColor("Specular", new ColorRGBA(1f, 1f, 1f, 1f));
-        materialCasillaSeleccionada.setFloat("Shininess", 128f);
-
-        materialMovimientoPosible = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-        materialMovimientoPosible.setBoolean("UseMaterialColors", true);
-        materialMovimientoPosible.setColor("Diffuse", COLOR_MOVIMIENTO_POSIBLE);
-        materialMovimientoPosible.setColor("Ambient", COLOR_MOVIMIENTO_POSIBLE);
-        materialMovimientoPosible.setColor("Specular", new ColorRGBA(1f, 1f, 1f, 1f));
-        materialMovimientoPosible.setFloat("Shininess", 128f);
 
         // Añadir iluminación
         agregarLuces();
@@ -401,11 +436,16 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
         colocarPiezasInicio();
         registrarPosicion();
         forzarOpacoEnArbol(nodoRaiz);
-        
+
+        // Elementos con transparencia: se añaden después de forzar el resto a opaco
+        crearEtiquetasCoordenadas();
+        crearMarcadores();
+
         // Rotar tablero si juega con negras
         if (jugadorVistaDesdeNegras) {
             nodoRaiz.rotate(0, FastMath.PI, 0);
         }
+        actualizarOrientacionEtiquetas();
         
         // Configurar input
         configurarInputMouse();
@@ -420,36 +460,37 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     }
 
     private void agregarLuces() {
-    AmbientLight luzAmbiental = new AmbientLight();
-    luzAmbiental.setColor(new ColorRGBA(0.25f, 0.25f, 0.28f, 1.0f)); // Más brillante
-    rootNode.addLight(luzAmbiental);
+        // Iluminación de estudio: luz principal cálida desde arriba a la izquierda,
+        // relleno frío desde la derecha y contraluz para recortar las siluetas.
+        AmbientLight luzAmbiental = new AmbientLight();
+        luzAmbiental.setColor(new ColorRGBA(0.34f, 0.34f, 0.38f, 1.0f));
+        rootNode.addLight(luzAmbiental);
 
-    DirectionalLight luzPrincipal = new DirectionalLight();
-    luzPrincipal.setDirection(new Vector3f(-0.3f, -1.0f, -0.3f).normalizeLocal());
-    luzPrincipal.setColor(new ColorRGBA(0.45f, 0.45f, 0.48f, 1.0f)); // Más brillante
-    rootNode.addLight(luzPrincipal);
+        DirectionalLight luzPrincipal = new DirectionalLight();
+        luzPrincipal.setDirection(new Vector3f(-0.45f, -1.0f, -0.55f).normalizeLocal());
+        luzPrincipal.setColor(new ColorRGBA(0.80f, 0.76f, 0.68f, 1.0f));
+        rootNode.addLight(luzPrincipal);
 
-    DirectionalLight luzRelleno = new DirectionalLight();
-    luzRelleno.setDirection(new Vector3f(0.5f, -0.6f, 0.5f).normalizeLocal());
-    luzRelleno.setColor(new ColorRGBA(0.18f, 0.18f, 0.19f, 1.0f)); // Más brillante
-    rootNode.addLight(luzRelleno);
+        DirectionalLight luzRelleno = new DirectionalLight();
+        luzRelleno.setDirection(new Vector3f(0.7f, -0.5f, -0.2f).normalizeLocal());
+        luzRelleno.setColor(new ColorRGBA(0.20f, 0.23f, 0.30f, 1.0f));
+        rootNode.addLight(luzRelleno);
 
-    DirectionalLight luzLateral = new DirectionalLight();
-    luzLateral.setDirection(new Vector3f(1.0f, -0.2f, 0.0f).normalizeLocal());
-    luzLateral.setColor(new ColorRGBA(0.12f, 0.12f, 0.13f, 1.0f)); // Más brillante
-    rootNode.addLight(luzLateral);
-        
-    DirectionalLight luzTrasera = new DirectionalLight();
-    luzTrasera.setDirection(new Vector3f(-0.8f, -0.3f, 0.8f).normalizeLocal());
-    luzTrasera.setColor(new ColorRGBA(0.10f, 0.10f, 0.12f, 1.0f)); // Más brillante
-    rootNode.addLight(luzTrasera);
+        DirectionalLight luzTrasera = new DirectionalLight();
+        luzTrasera.setDirection(new Vector3f(0.25f, -0.45f, 1.0f).normalizeLocal());
+        luzTrasera.setColor(new ColorRGBA(0.22f, 0.21f, 0.20f, 1.0f));
+        rootNode.addLight(luzTrasera);
 
         try {
             FilterPostProcessor fpp = new FilterPostProcessor(assetManager);
+            if (MUESTRAS_ANTIALIAS > 1) {
+                fpp.setNumSamples(MUESTRAS_ANTIALIAS);
+            }
             DirectionalLightShadowFilter sombra = new DirectionalLightShadowFilter(assetManager, 2048, 4);
             sombra.setLight(luzPrincipal);
-            sombra.setShadowIntensity(0.35f);
+            sombra.setShadowIntensity(0.42f);
             sombra.setShadowZExtend(50f);
+            sombra.setEdgeFilteringMode(com.jme3.shadow.EdgeFilteringMode.PCF4);
             fpp.addFilter(sombra);
             viewPort.addProcessor(fpp);
         } catch (Exception e) {
@@ -471,10 +512,10 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
                 material.setBoolean("UseMaterialColors", true);
                 material.setColor("Diffuse", color);
                 material.setColor("Ambient", color);
-                material.setColor("Specular", new ColorRGBA(1f, 1f, 1f, 1f));
-                material.setFloat("Shininess", 64f);
+                material.setColor("Specular", new ColorRGBA(0.22f, 0.20f, 0.17f, 1f));
+                material.setFloat("Shininess", 28f);
                 geoCasilla.setMaterial(material);
-                
+
                 geoCasilla.setUserData("colorOriginal", color.clone());
 
                 geoCasilla.setLocalTranslation(
@@ -486,577 +527,236 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
             }
         }
 
-        Box baseBox = new Box(TAMANIO_CASILLA * 4 + 0.05f, ALTURA_CASILLA / 2, TAMANIO_CASILLA * 4 + 0.05f);
-        Geometry geoBase = new Geometry("Base", baseBox);
-
         Material materialBase = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
         materialBase.setBoolean("UseMaterialColors", true);
         materialBase.setColor("Diffuse", COLOR_BASE);
         materialBase.setColor("Ambient", COLOR_BASE);
-        materialBase.setColor("Specular", new ColorRGBA(0.4f, 0.4f, 0.4f, 1f));
-        materialBase.setFloat("Shininess", 32f);
-        geoBase.setMaterial(materialBase);
+        materialBase.setColor("Specular", new ColorRGBA(0.35f, 0.30f, 0.25f, 1f));
+        materialBase.setFloat("Shininess", 40f);
 
-        geoBase.setLocalTranslation(0, -ALTURA_CASILLA, 0);
+        // Marco: queda apenas por debajo de las casillas y sobresale alrededor (ahí van las coordenadas)
+        float medioMarco = TAMANIO_CASILLA * 4 + ANCHO_MARCO;
+        Geometry geoBase = new Geometry("Base", new Box(medioMarco, 0.018f, medioMarco));
+        geoBase.setMaterial(materialBase);
+        geoBase.setLocalTranslation(0, ALTURA_MARCO - 0.018f, 0);
         nodoTablero.attachChild(geoBase);
+
+        // Zócalo algo más ancho bajo el marco
+        Geometry geoZocalo = new Geometry("Zocalo", new Box(medioMarco + 0.025f, 0.012f, medioMarco + 0.025f));
+        geoZocalo.setMaterial(materialBase);
+        geoZocalo.setLocalTranslation(0, ALTURA_MARCO - 0.048f, 0);
+        nodoTablero.attachChild(geoZocalo);
+
+        // Mesa oscura que recoge las sombras y evita que el tablero flote en el vacío
+        Material materialMesa = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
+        materialMesa.setBoolean("UseMaterialColors", true);
+        materialMesa.setColor("Diffuse", COLOR_MESA);
+        materialMesa.setColor("Ambient", COLOR_MESA);
+        materialMesa.setColor("Specular", new ColorRGBA(0.10f, 0.10f, 0.12f, 1f));
+        materialMesa.setFloat("Shininess", 12f);
+        Geometry geoMesa = new Geometry("Mesa", new Box(14f, 0.01f, 14f));
+        geoMesa.setMaterial(materialMesa);
+        geoMesa.setLocalTranslation(0, ALTURA_MARCO - 0.070f, 0);
+        nodoTablero.attachChild(geoMesa);
+
+        // Todo el tablero recibe sombras: así el mapa de sombras cubre la mesa entera
+        // (si solo las piezas eran receptoras, fuera de su zona la mesa se veía oscura)
+        nodoTablero.setShadowMode(ShadowMode.Receive);
+    }
+
+    private static final float ANCHO_MARCO = 0.11f;
+    private static final float ALTURA_MARCO = ALTURA_CASILLA / 2 - 0.002f;   // cara superior del marco
+
+    /** Coordenadas vistas desde el lado blanco y desde el negro; solo se muestra el juego que mira a la cámara. */
+    private Node etiquetasVistaBlancas;
+    private Node etiquetasVistaNegras;
+
+    /** Letras (a-h) y números (1-8) en el marco, siempre legibles desde el lado de la cámara. */
+    private void crearEtiquetasCoordenadas() {
+        com.jme3.font.BitmapFont fuente = assetManager.loadFont("Interface/Fonts/Default.fnt");
+        etiquetasVistaBlancas = new Node("EtiquetasVistaBlancas");
+        etiquetasVistaNegras = new Node("EtiquetasVistaNegras");
+        float borde = TAMANIO_CASILLA * 4 + ANCHO_MARCO * 0.5f;
+        for (int i = 0; i < 8; i++) {
+            float centro = (i - 3.5f) * TAMANIO_CASILLA;
+            String letra = String.valueOf((char) ('a' + i));
+            String numero = String.valueOf(8 - i);
+            for (float lado : new float[]{-borde, borde}) {
+                etiquetasVistaBlancas.attachChild(crearEtiqueta(fuente, letra, centro, lado, false));
+                etiquetasVistaBlancas.attachChild(crearEtiqueta(fuente, numero, lado, centro, false));
+                etiquetasVistaNegras.attachChild(crearEtiqueta(fuente, letra, centro, lado, true));
+                etiquetasVistaNegras.attachChild(crearEtiqueta(fuente, numero, lado, centro, true));
+            }
+        }
+        nodoRaiz.attachChild(etiquetasVistaBlancas);
+        nodoRaiz.attachChild(etiquetasVistaNegras);
+        actualizarOrientacionEtiquetas();
+    }
+
+    /** Enseña las coordenadas orientadas hacia la cámara (el tablero gira entre turnos en dos jugadores). */
+    private void actualizarOrientacionEtiquetas() {
+        if (etiquetasVistaBlancas == null) {
+            return;
+        }
+        boolean blancasDeFrente = nodoRaiz.getLocalRotation().mult(Vector3f.UNIT_Z).z >= 0;
+        etiquetasVistaBlancas.setCullHint(blancasDeFrente ? Spatial.CullHint.Inherit : Spatial.CullHint.Always);
+        etiquetasVistaNegras.setCullHint(blancasDeFrente ? Spatial.CullHint.Always : Spatial.CullHint.Inherit);
+    }
+
+    private Spatial crearEtiqueta(com.jme3.font.BitmapFont fuente, String texto, float x, float z, boolean paraNegras) {
+        com.jme3.font.BitmapText etiqueta = new com.jme3.font.BitmapText(fuente);
+        etiqueta.setSize(0.085f);
+        etiqueta.setText(texto);
+        etiqueta.setColor(new ColorRGBA(0.80f, 0.68f, 0.48f, 1f));
+        etiqueta.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Transparent);
+        etiqueta.setShadowMode(ShadowMode.Off);
+        float ancho = etiqueta.getLineWidth();
+        float alto = etiqueta.getLineHeight();
+        // El texto nace en el plano XY; se tumba sobre el tablero y, para las negras, se gira 180°
+        Quaternion tumbar = new Quaternion().fromAngleAxis(-FastMath.HALF_PI, Vector3f.UNIT_X);
+        if (paraNegras) {
+            Quaternion giro = new Quaternion().fromAngleAxis(FastMath.PI, Vector3f.UNIT_Y);
+            etiqueta.setLocalRotation(giro.mult(tumbar));
+            etiqueta.setLocalTranslation(x + ancho / 2, ALTURA_MARCO + 0.002f, z + alto / 2);
+        } else {
+            etiqueta.setLocalRotation(tumbar);
+            etiqueta.setLocalTranslation(x - ancho / 2, ALTURA_MARCO + 0.002f, z - alto / 2);
+        }
+        return etiqueta;
+    }
+
+    // ------------------------------------------------------------------
+    // Marcadores sobre el tablero
+    // ------------------------------------------------------------------
+
+    private void crearMarcadores() {
+        nodoMarcadores = new Node("Marcadores");
+        nodoRaiz.attachChild(nodoMarcadores);
+
+        Box casillaPlana = new Box(TAMANIO_CASILLA / 2, 0.0004f, TAMANIO_CASILLA / 2);
+        marcadorSeleccion = crearMarcador("sel", casillaPlana, new ColorRGBA(0.98f, 0.78f, 0.20f, 0.62f));
+        marcadorUltimaDesde = crearMarcador("ultimaDesde", casillaPlana, new ColorRGBA(0.95f, 0.85f, 0.25f, 0.30f));
+        marcadorUltimaHasta = crearMarcador("ultimaHasta", casillaPlana, new ColorRGBA(0.95f, 0.85f, 0.25f, 0.42f));
+        marcadorJaque = crearMarcador("jaque", casillaPlana, new ColorRGBA(0.92f, 0.16f, 0.14f, 0.62f));
+
+        // Punto = casilla libre a la que se puede mover; anillo = captura
+        List<LatheMesh.ProfilePoint> punto = new ArrayList<>();
+        punto.add(new LatheMesh.ProfilePoint(0.0001f, 0f));
+        punto.add(new LatheMesh.ProfilePoint(0.036f, 0f));
+        mallaPunto = new LatheMesh(punto, 28, false, false);
+        List<LatheMesh.ProfilePoint> anillo = new ArrayList<>();
+        anillo.add(new LatheMesh.ProfilePoint(0.092f, 0f));
+        anillo.add(new LatheMesh.ProfilePoint(0.118f, 0f));
+        mallaAnillo = new LatheMesh(anillo, 40, false, false);
+        materialPunto = crearMaterialMarcador(new ColorRGBA(0.10f, 0.42f, 0.24f, 0.62f));
+        materialAnillo = crearMaterialMarcador(new ColorRGBA(0.88f, 0.22f, 0.14f, 0.80f));
+    }
+
+    private Material crearMaterialMarcador(ColorRGBA color) {
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        material.setColor("Color", color);
+        material.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.Alpha);
+        material.getAdditionalRenderState().setDepthWrite(false);
+        material.getAdditionalRenderState().setFaceCullMode(com.jme3.material.RenderState.FaceCullMode.Off);
+        return material;
+    }
+
+    private Geometry crearMarcador(String nombre, com.jme3.scene.Mesh malla, ColorRGBA color) {
+        Geometry marcador = new Geometry("marcador_" + nombre, malla);
+        marcador.setMaterial(crearMaterialMarcador(color));
+        prepararMarcador(marcador);
+        return marcador;
+    }
+
+    private void prepararMarcador(Geometry marcador) {
+        marcador.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Transparent);
+        marcador.setShadowMode(ShadowMode.Off);
+    }
+
+    private void colocarMarcador(Geometry marcador, int fila, int columna, float elevacion) {
+        marcador.setLocalTranslation((columna - 3.5f) * TAMANIO_CASILLA, ALTURA_MARCADOR + elevacion,
+                (fila - 3.5f) * TAMANIO_CASILLA);
+        if (marcador.getParent() == null) {
+            nodoMarcadores.attachChild(marcador);
+        }
+    }
+
+    /** Última jugada y rey en jaque. Debe ejecutarse en el hilo de render. */
+    private void actualizarMarcadoresEstado() {
+        if (nodoMarcadores == null) return;
+        if (ultimaJugadaDesde != null && ultimaJugadaHasta != null) {
+            colocarMarcador(marcadorUltimaDesde, ultimaJugadaDesde[0], ultimaJugadaDesde[1], 0f);
+            colocarMarcador(marcadorUltimaHasta, ultimaJugadaHasta[0], ultimaJugadaHasta[1], 0f);
+        } else {
+            marcadorUltimaDesde.removeFromParent();
+            marcadorUltimaHasta.removeFromParent();
+        }
+        int[] rey = encontrarRey(turnoBlancas);
+        boolean enJaque = rey != null && !esperandoPromocion && esCasillaAtacada(rey[0], rey[1], turnoBlancas);
+        if (enJaque) {
+            colocarMarcador(marcadorJaque, rey[0], rey[1], 0.0004f);
+        } else {
+            marcadorJaque.removeFromParent();
+        }
+    }
+
+    /** Casilla que ocupa la pieza a la que pertenece una geometría, o null. */
+    private int[] casillaDePieza(Spatial geometria) {
+        Spatial nodo = geometria;
+        while (nodo != null && (nodo.getName() == null || !nodo.getName().startsWith("pieza_"))) {
+            nodo = nodo.getParent();
+        }
+        if (nodo == null) return null;
+        for (int f = 0; f < 8; f++) {
+            for (int c = 0; c < 8; c++) {
+                if (estadoTablero[f][c] != null && estadoTablero[f][c].getNodo() == nodo) {
+                    return new int[]{f, c};
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Mueve una pieza a su casilla con una animación corta (los caballos saltan). */
+    private void deslizarPieza(Spatial pieza, int fila, int columna, boolean salto) {
+        Vector3f destino = new Vector3f((columna - 3.5f) * TAMANIO_CASILLA, ALTURA_CASILLA,
+                (fila - 3.5f) * TAMANIO_CASILLA);
+        deslizamientos.removeIf(d -> d.pieza == pieza);
+        Deslizamiento d = new Deslizamiento();
+        d.pieza = pieza;
+        d.desde = pieza.getLocalTranslation().clone();
+        d.hasta = destino;
+        d.altura = salto ? 0.13f : 0.025f;
+        deslizamientos.add(d);
+    }
+
+    private void actualizarDeslizamientos(float tpf) {
+        if (deslizamientos.isEmpty()) return;
+        java.util.Iterator<Deslizamiento> it = deslizamientos.iterator();
+        while (it.hasNext()) {
+            Deslizamiento d = it.next();
+            d.progreso = Math.min(1f, d.progreso + tpf / DURACION_DESLIZAMIENTO);
+            float t = d.progreso * d.progreso * (3f - 2f * d.progreso);   // arranque y frenada suaves
+            Vector3f posicion = new Vector3f().interpolateLocal(d.desde, d.hasta, t);
+            posicion.y += d.altura * FastMath.sin(FastMath.PI * t);
+            d.pieza.setLocalTranslation(posicion);
+            if (d.progreso >= 1f) {
+                d.pieza.setLocalTranslation(d.hasta);
+                it.remove();
+            }
+        }
     }
 
     private void cargarModelosPiezas() {
         try {
-            crearPiezasGeometricasAvanzadas();
+            PiezasFactory fabrica = new PiezasFactory(assetManager);
+            for (String tipo : new String[]{"peon", "torre", "caballo", "alfil", "dama", "rey"}) {
+                modelosPiezasBlancas.put(tipo, fabrica.crear(tipo, true));
+                modelosPiezasNegras.put(tipo, fabrica.crear(tipo, false));
+            }
         } catch (Exception e) {
             System.err.println("Error al cargar modelos: " + e.getMessage());
             e.printStackTrace();
-        }
-    }
-
-    private void crearPiezasGeometricasAvanzadas() {
-        crearPeonGeometrico();
-        crearTorreGeometrica();
-        crearCaballoGeometrico();
-        crearAlfilGeometrico();
-        crearDamaGeometrica();
-        crearReyGeometrico();
-    }
-
-    private void crearPeonGeometrico() {
-        Node peonBlanco = new Node("peon_blanco_modelo");
-        Node peonNegro = new Node("peon_negro_modelo");
-
-        Cylinder baseCilindro = new Cylinder(32, 32, 0.048f, 0.006f, true);
-        Geometry geoBaseB = new Geometry("peon_base_b", baseCilindro);
-        Geometry geoBaseN = new Geometry("peon_base_n", baseCilindro.clone());
-
-        java.util.List<com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint> perfil = new java.util.ArrayList<>();
-        float y0 = 0.006f;
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.001f, y0));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.050f, y0 + 0.006f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.065f, y0 + 0.012f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.062f, y0 + 0.018f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.058f, y0 + 0.024f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.062f, y0 + 0.029f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.056f, y0 + 0.034f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.044f, y0 + 0.042f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.040f, y0 + 0.055f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.034f, y0 + 0.070f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.030f, y0 + 0.084f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.026f, y0 + 0.096f));
-
-        com.mycompany.ajedrez_ia.LatheMesh cuerpoLathe = new com.mycompany.ajedrez_ia.LatheMesh(perfil, 64, true, true);
-        Geometry geoCuerpoB = new Geometry("peon_cuerpo_b", cuerpoLathe);
-        Geometry geoCuerpoN = new Geometry("peon_cuerpo_n", cuerpoLathe.clone());
-
-        Sphere cabeza = new Sphere(32, 32, 0.030f);
-        Geometry geoCabezaB = new Geometry("peon_cabeza_b", cabeza);
-        Geometry geoCabezaN = new Geometry("peon_cabeza_n", cabeza.clone());
-
-        aplicarMaterialPiezaMejorado(geoBaseB, geoBaseN);
-        aplicarMaterialPiezaMejorado(geoCuerpoB, geoCuerpoN);
-        aplicarMaterialPiezaMejorado(geoCabezaB, geoCabezaN);
-
-        geoBaseB.setLocalTranslation(0, 0.003f, 0);
-        geoBaseN.setLocalTranslation(0, 0.003f, 0);
-        geoCuerpoB.setLocalTranslation(0, 0, 0);
-        geoCuerpoN.setLocalTranslation(0, 0, 0);
-        geoCabezaB.setLocalTranslation(0, y0 + 0.126f, 0);
-        geoCabezaN.setLocalTranslation(0, y0 + 0.126f, 0);
-
-        peonBlanco.attachChild(geoBaseB);
-        peonBlanco.attachChild(geoCuerpoB);
-        peonBlanco.attachChild(geoCabezaB);
-        peonNegro.attachChild(geoBaseN);
-        peonNegro.attachChild(geoCuerpoN);
-        peonNegro.attachChild(geoCabezaN);
-
-        configurarSombras(peonBlanco);
-        configurarSombras(peonNegro);
-
-        modelosPiezasBlancas.put("peon", peonBlanco);
-        modelosPiezasNegras.put("peon", peonNegro);
-    }
-
-    private void crearTorreGeometrica() {
-        Node torreBlanca = new Node("torre_blanca_modelo");
-        Node torreNegra = new Node("torre_negra_modelo");
-
-        Cylinder baseCilindro = new Cylinder(32, 32, 0.053f, 0.006f, true);
-        Geometry geoBaseB = new Geometry("torre_base_b", baseCilindro);
-        Geometry geoBaseN = new Geometry("torre_base_n", baseCilindro.clone());
-
-        java.util.List<com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint> perfil = new java.util.ArrayList<>();
-        float y0 = 0.006f;
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.001f, y0));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.068f, y0 + 0.006f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.075f, y0 + 0.012f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.072f, y0 + 0.020f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.068f, y0 + 0.026f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.074f, y0 + 0.031f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.065f, y0 + 0.036f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.057f, y0 + 0.045f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.055f, y0 + 0.070f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.055f, y0 + 0.095f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.053f, y0 + 0.110f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.058f, y0 + 0.116f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.062f, y0 + 0.122f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.055f, y0 + 0.128f));
-
-        com.mycompany.ajedrez_ia.LatheMesh cuerpoLathe = new com.mycompany.ajedrez_ia.LatheMesh(perfil, 64, true, true);
-        Geometry geoCuerpoB = new Geometry("torre_cuerpo_b", cuerpoLathe);
-        Geometry geoCuerpoN = new Geometry("torre_cuerpo_n", cuerpoLathe.clone());
-
-        Cylinder plato = new Cylinder(48, 48, 0.057f, 0.006f, true);
-        Geometry geoPlatoB = new Geometry("torre_plato_b", plato);
-        Geometry geoPlatoN = new Geometry("torre_plato_n", plato.clone());
-
-        int almenas = 6;
-        Box bloque = new Box(0.013f, 0.016f, 0.012f);
-        Geometry[] almB = new Geometry[almenas];
-        Geometry[] almN = new Geometry[almenas];
-        for (int i = 0; i < almenas; i++) {
-            almB[i] = new Geometry("almena_b_" + i, bloque.clone());
-            almN[i] = new Geometry("almena_n_" + i, bloque.clone());
-        }
-
-        aplicarMaterialPiezaMejorado(geoBaseB, geoBaseN);
-        aplicarMaterialPiezaMejorado(geoCuerpoB, geoCuerpoN);
-        aplicarMaterialPiezaMejorado(geoPlatoB, geoPlatoN);
-        for (int i = 0; i < almenas; i++) {
-            aplicarMaterialPiezaMejorado(almB[i], almN[i]);
-        }
-
-        geoBaseB.setLocalTranslation(0, 0.003f, 0);
-        geoBaseN.setLocalTranslation(0, 0.003f, 0);
-        geoCuerpoB.setLocalTranslation(0, 0, 0);
-        geoCuerpoN.setLocalTranslation(0, 0, 0);
-        float alturaTop = y0 + 0.128f;
-        geoPlatoB.setLocalTranslation(0, alturaTop + 0.006f, 0);
-        geoPlatoN.setLocalTranslation(0, alturaTop + 0.006f, 0);
-
-        float radioAlmena = 0.047f;
-        float yAlmena = alturaTop + 0.028f;
-        for (int i = 0; i < almenas; i++) {
-            float ang = i * FastMath.TWO_PI / almenas;
-            float x = FastMath.cos(ang) * radioAlmena;
-            float z = FastMath.sin(ang) * radioAlmena;
-            almB[i].setLocalTranslation(x, yAlmena, z);
-            almN[i].setLocalTranslation(x, yAlmena, z);
-            almB[i].rotate(0, ang, 0);
-            almN[i].rotate(0, ang, 0);
-        }
-
-        torreBlanca.attachChild(geoBaseB);
-        torreBlanca.attachChild(geoCuerpoB);
-        torreBlanca.attachChild(geoPlatoB);
-        for (Geometry g : almB) torreBlanca.attachChild(g);
-
-        torreNegra.attachChild(geoBaseN);
-        torreNegra.attachChild(geoCuerpoN);
-        torreNegra.attachChild(geoPlatoN);
-        for (Geometry g : almN) torreNegra.attachChild(g);
-
-        configurarSombras(torreBlanca);
-        configurarSombras(torreNegra);
-
-        modelosPiezasBlancas.put("torre", torreBlanca);
-        modelosPiezasNegras.put("torre", torreNegra);
-    }
-
-    private void crearCaballoGeometrico() {
-        Node caballoBlanco = new Node("caballo_blanco_modelo");
-        Node caballoNegro = new Node("caballo_negro_modelo");
-
-        Cylinder baseCilindro = new Cylinder(32, 32, 0.053f, 0.006f, true);
-        Geometry geoBaseB = new Geometry("caballo_base_b", baseCilindro);
-        Geometry geoBaseN = new Geometry("caballo_base_n", baseCilindro.clone());
-
-        java.util.List<com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint> perfil = new java.util.ArrayList<>();
-        float y0 = 0.006f;
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.001f, y0));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.068f, y0 + 0.006f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.076f, y0 + 0.014f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.074f, y0 + 0.022f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.070f, y0 + 0.030f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.076f, y0 + 0.036f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.068f, y0 + 0.042f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.062f, y0 + 0.052f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.058f, y0 + 0.070f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.052f, y0 + 0.090f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.046f, y0 + 0.106f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.050f, y0 + 0.112f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.044f, y0 + 0.118f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.040f, y0 + 0.130f));
-
-        com.mycompany.ajedrez_ia.LatheMesh torsoLathe = new com.mycompany.ajedrez_ia.LatheMesh(perfil, 64, true, true);
-        Geometry geoTorsoB = new Geometry("caballo_torso_b", torsoLathe);
-        Geometry geoTorsoN = new Geometry("caballo_torso_n", torsoLathe.clone());
-
-        aplicarMaterialPiezaMejorado(geoBaseB, geoBaseN);
-        aplicarMaterialPiezaMejorado(geoTorsoB, geoTorsoN);
-
-        java.util.List<Vector2f> cabezaOutline = new java.util.ArrayList<>();
-        cabezaOutline.add(new Vector2f(0.000f, 0.000f));
-        cabezaOutline.add(new Vector2f(0.020f, 0.030f));
-        cabezaOutline.add(new Vector2f(0.032f, 0.070f));
-        cabezaOutline.add(new Vector2f(0.024f, 0.092f));
-        cabezaOutline.add(new Vector2f(0.012f, 0.112f));
-        cabezaOutline.add(new Vector2f(0.026f, 0.102f));
-        cabezaOutline.add(new Vector2f(0.038f, 0.112f));
-        cabezaOutline.add(new Vector2f(0.050f, 0.094f));
-        cabezaOutline.add(new Vector2f(0.064f, 0.062f));
-        cabezaOutline.add(new Vector2f(0.056f, 0.036f));
-        cabezaOutline.add(new Vector2f(0.036f, 0.016f));
-        cabezaOutline.add(new Vector2f(0.016f, 0.004f));
-
-        com.mycompany.ajedrez_ia.ExtrudeMesh cabezaMesh = new com.mycompany.ajedrez_ia.ExtrudeMesh(cabezaOutline, 0.038f);
-        Geometry geoCabezaB = new Geometry("caballo_cabeza_b", cabezaMesh);
-        Geometry geoCabezaN = new Geometry("caballo_cabeza_n", cabezaMesh.clone());
-        aplicarMaterialPiezaMejorado(geoCabezaB, geoCabezaN);
-
-        geoBaseB.setLocalTranslation(0, 0.003f, 0);
-        geoBaseN.setLocalTranslation(0, 0.003f, 0);
-        geoTorsoB.setLocalTranslation(0, 0, 0);
-        geoTorsoN.setLocalTranslation(0, 0, 0);
-
-        float yCabezaBase = y0 + 0.135f;
-        geoCabezaB.setLocalTranslation(0.000f, yCabezaBase, 0.000f);
-        geoCabezaB.rotate(-0.22f, 0.42f, 0.0f);
-        geoCabezaB.setLocalScale(1.0f, 1.0f, 0.92f);
-
-        geoCabezaN.setLocalTranslation(0.000f, yCabezaBase, 0.000f);
-        geoCabezaN.rotate(-0.22f, 0.42f, 0.0f);
-        geoCabezaN.setLocalScale(1.0f, 1.0f, 0.92f);
-
-        caballoBlanco.attachChild(geoBaseB);
-        caballoBlanco.attachChild(geoTorsoB);
-        caballoBlanco.attachChild(geoCabezaB);
-        caballoNegro.attachChild(geoBaseN);
-        caballoNegro.attachChild(geoTorsoN);
-        caballoNegro.attachChild(geoCabezaN);
-
-        configurarSombras(caballoBlanco);
-        configurarSombras(caballoNegro);
-
-        modelosPiezasBlancas.put("caballo", caballoBlanco);
-        modelosPiezasNegras.put("caballo", caballoNegro);
-    }
-
-    private void crearAlfilGeometrico() {
-        Node alfilBlanco = new Node("alfil_blanco_modelo");
-        Node alfilNegro = new Node("alfil_negro_modelo");
-
-        Cylinder baseCilindro = new Cylinder(32, 32, 0.053f, 0.006f, true);
-        Geometry geoBaseB = new Geometry("alfil_base_b", baseCilindro);
-        Geometry geoBaseN = new Geometry("alfil_base_n", baseCilindro.clone());
-
-        java.util.List<com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint> perfil = new java.util.ArrayList<>();
-        float y0 = 0.006f;
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.001f, y0));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.068f, y0 + 0.006f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.076f, y0 + 0.014f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.072f, y0 + 0.022f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.068f, y0 + 0.028f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.074f, y0 + 0.033f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.068f, y0 + 0.038f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.062f, y0 + 0.050f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.058f, y0 + 0.070f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.052f, y0 + 0.095f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.044f, y0 + 0.120f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.038f, y0 + 0.136f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.042f, y0 + 0.141f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.036f, y0 + 0.146f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.034f, y0 + 0.158f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.040f, y0 + 0.175f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.044f, y0 + 0.185f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.024f, y0 + 0.198f));
-
-        com.mycompany.ajedrez_ia.LatheMesh cuerpoLathe = new com.mycompany.ajedrez_ia.LatheMesh(perfil, 64, true, true);
-        Geometry geoCuerpoB = new Geometry("alfil_cuerpo_b", cuerpoLathe);
-        Geometry geoCuerpoN = new Geometry("alfil_cuerpo_n", cuerpoLathe.clone());
-
-        Sphere finial = new Sphere(24, 28, 0.018f);
-        Geometry geoFinialB = new Geometry("alfil_finial_b", finial);
-        Geometry geoFinialN = new Geometry("alfil_finial_n", finial.clone());
-
-        Box corte = new Box(0.042f, 0.0015f, 0.032f);
-        Geometry geoCorteB = new Geometry("alfil_corte_b", corte);
-        Geometry geoCorteN = new Geometry("alfil_corte_n", corte.clone());
-        Material matCorte = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
-        matCorte.setColor("Color", new ColorRGBA(0.05f, 0.05f, 0.05f, 1.0f));
-        geoCorteB.setMaterial(matCorte);
-        geoCorteN.setMaterial(matCorte.clone());
-
-        aplicarMaterialPiezaMejorado(geoBaseB, geoBaseN);
-        aplicarMaterialPiezaMejorado(geoCuerpoB, geoCuerpoN);
-        aplicarMaterialPiezaMejorado(geoFinialB, geoFinialN);
-
-        geoBaseB.setLocalTranslation(0, 0.003f, 0);
-        geoBaseN.setLocalTranslation(0, 0.003f, 0);
-        geoCuerpoB.setLocalTranslation(0, 0, 0);
-        geoCuerpoN.setLocalTranslation(0, 0, 0);
-        geoFinialB.setLocalTranslation(0, y0 + 0.216f, 0);
-        geoFinialN.setLocalTranslation(0, y0 + 0.216f, 0);
-        geoCorteB.setLocalTranslation(0, y0 + 0.192f, 0);
-        geoCorteN.setLocalTranslation(0, y0 + 0.192f, 0);
-        geoCorteB.rotate(0.0f, 0.0f, FastMath.DEG_TO_RAD * 40f);
-        geoCorteN.rotate(0.0f, 0.0f, FastMath.DEG_TO_RAD * 40f);
-
-        alfilBlanco.attachChild(geoBaseB);
-        alfilBlanco.attachChild(geoCuerpoB);
-        alfilBlanco.attachChild(geoFinialB);
-        alfilBlanco.attachChild(geoCorteB);
-        alfilNegro.attachChild(geoBaseN);
-        alfilNegro.attachChild(geoCuerpoN);
-        alfilNegro.attachChild(geoFinialN);
-        alfilNegro.attachChild(geoCorteN);
-
-        configurarSombras(alfilBlanco);
-        configurarSombras(alfilNegro);
-
-        modelosPiezasBlancas.put("alfil", alfilBlanco);
-        modelosPiezasNegras.put("alfil", alfilNegro);
-    }
-
-    private void crearDamaGeometrica() {
-        Node damaBlanca = new Node("dama_blanca_modelo");
-        Node damaNegra = new Node("dama_negra_modelo");
-
-        Cylinder baseCilindro = new Cylinder(32, 32, 0.055f, 0.006f, true);
-        Geometry geoBaseB = new Geometry("dama_base_b", baseCilindro);
-        Geometry geoBaseN = new Geometry("dama_base_n", baseCilindro.clone());
-
-        java.util.List<com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint> perfil = new java.util.ArrayList<>();
-        float y0 = 0.006f;
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.001f, y0));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.072f, y0 + 0.006f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.080f, y0 + 0.015f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.077f, y0 + 0.024f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.072f, y0 + 0.032f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.078f, y0 + 0.038f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.070f, y0 + 0.044f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.066f, y0 + 0.055f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.062f, y0 + 0.075f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.056f, y0 + 0.100f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.050f, y0 + 0.118f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.054f, y0 + 0.124f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.048f, y0 + 0.130f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.044f, y0 + 0.145f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.040f, y0 + 0.160f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.036f, y0 + 0.172f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.040f, y0 + 0.178f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.038f, y0 + 0.184f));
-
-        com.mycompany.ajedrez_ia.LatheMesh cuerpoLathe = new com.mycompany.ajedrez_ia.LatheMesh(perfil, 64, true, true);
-        Geometry geoCuerpoB = new Geometry("dama_cuerpo_b", cuerpoLathe);
-        Geometry geoCuerpoN = new Geometry("dama_cuerpo_n", cuerpoLathe.clone());
-
-        Sphere joya = new Sphere(20, 22, 0.012f);
-        Geometry[] coronaB = new Geometry[8];
-        Geometry[] coronaN = new Geometry[8];
-        for (int i = 0; i < 8; i++) {
-            coronaB[i] = new Geometry("corona" + i + "_b", joya);
-            coronaN[i] = new Geometry("corona" + i + "_n", joya.clone());
-        }
-        
-        Cylinder aroCorona = new Cylinder(32, 32, 0.037f, 0.007f, true);
-        Geometry geoAroCoronaB = new Geometry("dama_aro_b", aroCorona);
-        Geometry geoAroCoronaN = new Geometry("dama_aro_n", aroCorona.clone());
-        aplicarMaterialPiezaMejorado(geoAroCoronaB, geoAroCoronaN);
-        
-        Sphere finialCorona = new Sphere(22, 26, 0.015f);
-        Geometry geoFinialCoronaB = new Geometry("dama_finial_b", finialCorona);
-        Geometry geoFinialCoronaN = new Geometry("dama_finial_n", finialCorona.clone());
-        aplicarMaterialPiezaMejorado(geoFinialCoronaB, geoFinialCoronaN);
-
-        aplicarMaterialPiezaMejorado(geoBaseB, geoBaseN);
-        aplicarMaterialPiezaMejorado(geoCuerpoB, geoCuerpoN);
-        for (int i = 0; i < 8; i++) {
-            aplicarMaterialPiezaMejorado(coronaB[i], coronaN[i]);
-        }
-
-        geoBaseB.setLocalTranslation(0, 0.003f, 0);
-        geoBaseN.setLocalTranslation(0, 0.003f, 0);
-        geoCuerpoB.setLocalTranslation(0, 0, 0);
-        geoCuerpoN.setLocalTranslation(0, 0, 0);
-        float alturaCorona = y0 + 0.202f;
-        float radioCorona = 0.034f;
-        geoAroCoronaB.setLocalTranslation(0, alturaCorona - 0.007f, 0);
-        geoAroCoronaN.setLocalTranslation(0, alturaCorona - 0.007f, 0);
-        geoFinialCoronaB.setLocalTranslation(0, alturaCorona + 0.020f, 0);
-        geoFinialCoronaN.setLocalTranslation(0, alturaCorona + 0.020f, 0);
-        for (int i = 0; i < 8; i++) {
-            float angulo = i * FastMath.TWO_PI / 8f;
-            float x = radioCorona * FastMath.cos(angulo);
-            float z = radioCorona * FastMath.sin(angulo);
-            coronaB[i].setLocalTranslation(x, alturaCorona, z);
-            coronaB[i].rotate(0, angulo, 0);
-            coronaN[i].setLocalTranslation(x, alturaCorona, z);
-            coronaN[i].rotate(0, angulo, 0);
-        }
-
-        damaBlanca.attachChild(geoBaseB);
-        damaBlanca.attachChild(geoCuerpoB);
-        damaBlanca.attachChild(geoAroCoronaB);
-        for (Geometry c : coronaB) damaBlanca.attachChild(c);
-        damaBlanca.attachChild(geoFinialCoronaB);
-        damaNegra.attachChild(geoBaseN);
-        damaNegra.attachChild(geoCuerpoN);
-        damaNegra.attachChild(geoAroCoronaN);
-        for (Geometry c : coronaN) damaNegra.attachChild(c);
-        damaNegra.attachChild(geoFinialCoronaN);
-
-        configurarSombras(damaBlanca);
-        configurarSombras(damaNegra);
-
-        modelosPiezasBlancas.put("dama", damaBlanca);
-        modelosPiezasNegras.put("dama", damaNegra);
-    }
-
-    private void crearReyGeometrico() {
-        Node reyBlanco = new Node("rey_blanco_modelo");
-        Node reyNegro = new Node("rey_negro_modelo");
-
-        Cylinder baseCilindro = new Cylinder(32, 32, 0.058f, 0.007f, true);
-        Geometry geoBaseB = new Geometry("rey_base_b", baseCilindro);
-        Geometry geoBaseN = new Geometry("rey_base_n", baseCilindro.clone());
-
-        java.util.List<com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint> perfil = new java.util.ArrayList<>();
-        float y0 = 0.007f;
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.001f, y0));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.074f, y0 + 0.006f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.084f, y0 + 0.016f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.082f, y0 + 0.026f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.078f, y0 + 0.034f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.084f, y0 + 0.041f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.076f, y0 + 0.048f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.070f, y0 + 0.060f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.066f, y0 + 0.080f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.060f, y0 + 0.105f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.054f, y0 + 0.122f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.058f, y0 + 0.129f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.052f, y0 + 0.136f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.048f, y0 + 0.150f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.044f, y0 + 0.170f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.040f, y0 + 0.185f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.044f, y0 + 0.192f));
-        perfil.add(new com.mycompany.ajedrez_ia.LatheMesh.ProfilePoint(0.040f, y0 + 0.199f));
-
-        com.mycompany.ajedrez_ia.LatheMesh cuerpoLathe = new com.mycompany.ajedrez_ia.LatheMesh(perfil, 64, true, true);
-        Geometry geoCuerpoB = new Geometry("rey_cuerpo_b", cuerpoLathe);
-        Geometry geoCuerpoN = new Geometry("rey_cuerpo_n", cuerpoLathe.clone());
-
-        Box brazoH = new Box(0.024f, 0.0055f, 0.0055f);
-        Box brazoV = new Box(0.0055f, 0.024f, 0.0055f);
-        Box centro = new Box(0.009f, 0.009f, 0.009f);
-        Cylinder platoCruz = new Cylinder(28, 28, 0.024f, 0.008f, true);
-        Sphere finialRey = new Sphere(20, 22, 0.012f);
-
-        Geometry geoCruzH1B = new Geometry("cruz_h1_b", brazoH);
-        Geometry geoCruzH2B = new Geometry("cruz_h2_b", brazoH.clone());
-        Geometry geoCruzV1B = new Geometry("cruz_v1_b", brazoV);
-        Geometry geoCruzV2B = new Geometry("cruz_v2_b", brazoV.clone());
-        Geometry geoCentroCruzB = new Geometry("centro_cruz_b", centro);
-        Geometry geoPlatoCruzB = new Geometry("plato_cruz_b", platoCruz);
-        Geometry geoFinialReyB = new Geometry("finial_rey_b", finialRey);
-
-        Geometry geoCruzH1N = new Geometry("cruz_h1_n", brazoH.clone());
-        Geometry geoCruzH2N = new Geometry("cruz_h2_n", brazoH.clone());
-        Geometry geoCruzV1N = new Geometry("cruz_v1_n", brazoV.clone());
-        Geometry geoCruzV2N = new Geometry("cruz_v2_n", brazoV.clone());
-        Geometry geoCentroCruzN = new Geometry("centro_cruz_n", centro.clone());
-        Geometry geoPlatoCruzN = new Geometry("plato_cruz_n", platoCruz.clone());
-        Geometry geoFinialReyN = new Geometry("finial_rey_n", finialRey.clone());
-
-        aplicarMaterialPiezaMejorado(geoBaseB, geoBaseN);
-        aplicarMaterialPiezaMejorado(geoCuerpoB, geoCuerpoN);
-        aplicarMaterialPiezaMejorado(geoCruzH1B, geoCruzH1N);
-        aplicarMaterialPiezaMejorado(geoCruzH2B, geoCruzH2N);
-        aplicarMaterialPiezaMejorado(geoCruzV1B, geoCruzV1N);
-        aplicarMaterialPiezaMejorado(geoCruzV2B, geoCruzV2N);
-        aplicarMaterialPiezaMejorado(geoCentroCruzB, geoCentroCruzN);
-        aplicarMaterialPiezaMejorado(geoPlatoCruzB, geoPlatoCruzN);
-        aplicarMaterialPiezaMejorado(geoFinialReyB, geoFinialReyN);
-
-        geoBaseB.setLocalTranslation(0, 0.0035f, 0);
-        geoBaseN.setLocalTranslation(0, 0.0035f, 0);
-        geoCuerpoB.setLocalTranslation(0, 0, 0);
-        geoCuerpoN.setLocalTranslation(0, 0,0);
-
-        float alturaCruz = y0 + 0.226f;
-        geoCentroCruzB.setLocalTranslation(0, alturaCruz, 0);
-        geoCruzH1B.setLocalTranslation(-0.024f, alturaCruz, 0);
-        geoCruzH2B.setLocalTranslation(0.024f, alturaCruz, 0);
-        geoCruzV1B.setLocalTranslation(0, alturaCruz + 0.024f, 0);
-        geoCruzV2B.setLocalTranslation(0, alturaCruz - 0.024f, 0);
-        geoPlatoCruzB.setLocalTranslation(0, alturaCruz - 0.014f, 0);
-        geoFinialReyB.setLocalTranslation(0, alturaCruz + 0.036f, 0);
-
-        geoCentroCruzN.setLocalTranslation(0, alturaCruz, 0);
-        geoCruzH1N.setLocalTranslation(-0.024f, alturaCruz, 0);
-        geoCruzH2N.setLocalTranslation(0.024f, alturaCruz, 0);
-        geoCruzV1N.setLocalTranslation(0, alturaCruz + 0.024f, 0);
-        geoCruzV2N.setLocalTranslation(0, alturaCruz - 0.024f, 0);
-        geoPlatoCruzN.setLocalTranslation(0, alturaCruz - 0.014f, 0);
-        geoFinialReyN.setLocalTranslation(0, alturaCruz + 0.036f, 0);
-
-        reyBlanco.attachChild(geoBaseB);
-        reyBlanco.attachChild(geoCuerpoB);
-        reyBlanco.attachChild(geoCentroCruzB);
-        reyBlanco.attachChild(geoCruzH1B);
-        reyBlanco.attachChild(geoCruzH2B);
-        reyBlanco.attachChild(geoCruzV1B);
-        reyBlanco.attachChild(geoCruzV2B);
-        reyBlanco.attachChild(geoPlatoCruzB);
-        reyBlanco.attachChild(geoFinialReyB);
-
-        reyNegro.attachChild(geoBaseN);
-        reyNegro.attachChild(geoCuerpoN);
-        reyNegro.attachChild(geoCentroCruzN);
-        reyNegro.attachChild(geoCruzH1N);
-        reyNegro.attachChild(geoCruzH2N);
-        reyNegro.attachChild(geoCruzV1N);
-        reyNegro.attachChild(geoCruzV2N);
-        reyNegro.attachChild(geoPlatoCruzN);
-        reyNegro.attachChild(geoFinialReyN);
-
-        configurarSombras(reyBlanco);
-        configurarSombras(reyNegro);
-
-        modelosPiezasBlancas.put("rey", reyBlanco);
-        modelosPiezasNegras.put("rey", reyNegro);
-    }
-
-    private void aplicarMaterialPiezaMejorado(Geometry geometriaBlanca, Geometry geometriaNegra) {
-        Material materialBlanco = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-        materialBlanco.setBoolean("UseMaterialColors", true);
-        materialBlanco.setColor("Diffuse", new ColorRGBA(0.95f, 0.94f, 0.92f, 1.0f));
-        materialBlanco.setColor("Ambient", new ColorRGBA(0.85f, 0.85f, 0.83f, 1.0f));
-        materialBlanco.setColor("Specular", new ColorRGBA(0.3f, 0.3f, 0.3f, 1.0f));
-        materialBlanco.setFloat("Shininess", 20f);
-        materialBlanco.getAdditionalRenderState().setFaceCullMode(com.jme3.material.RenderState.FaceCullMode.Off);
-        materialBlanco.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.Off);
-        materialBlanco.getAdditionalRenderState().setDepthWrite(true);
-        materialBlanco.getAdditionalRenderState().setDepthTest(true);
-        geometriaBlanca.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Opaque);
-        geometriaBlanca.setMaterial(materialBlanco);
-
-        Material materialNegro = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-        materialNegro.setBoolean("UseMaterialColors", true);
-        materialNegro.setColor("Diffuse", new ColorRGBA(0.12f, 0.10f, 0.08f, 1.0f));
-        materialNegro.setColor("Ambient", new ColorRGBA(0.35f, 0.32f, 0.30f, 1.0f));
-        materialNegro.setColor("Specular", new ColorRGBA(0.15f, 0.15f, 0.15f, 1.0f));
-        materialNegro.setFloat("Shininess", 20f);
-        materialNegro.getAdditionalRenderState().setFaceCullMode(com.jme3.material.RenderState.FaceCullMode.Off);
-        materialNegro.getAdditionalRenderState().setBlendMode(com.jme3.material.RenderState.BlendMode.Off);
-        materialNegro.getAdditionalRenderState().setDepthWrite(true);
-        materialNegro.getAdditionalRenderState().setDepthTest(true);
-        geometriaNegra.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Opaque);
-        geometriaNegra.setMaterial(materialNegro);
-    }
-
-    private void configurarSombras(Node pieza) {
-        pieza.setShadowMode(ShadowMode.CastAndReceive);
-        for (Spatial hijo : pieza.getChildren()) {
-            hijo.setShadowMode(ShadowMode.CastAndReceive);
         }
     }
 
@@ -1181,20 +881,51 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
         Ray ray = new Ray(click3d, dir);
         nodoTablero.collideWith(ray, results);
 
-        if (results.size() > 0) {
-            Geometry casillaClickeada = results.getClosestCollision().getGeometry();
-            String nombre = casillaClickeada.getName();
-            
-            if (nombre.startsWith("Casilla_")) {
+        // Casilla bajo el cursor (la primera colisión que sea una casilla)
+        int fila = -1, columna = -1;
+        float distancia = Float.MAX_VALUE;
+        for (int i = 0; i < results.size(); i++) {
+            String nombre = results.getCollision(i).getGeometry().getName();
+            if (nombre != null && nombre.startsWith("Casilla_")) {
                 String[] partes = nombre.split("_");
-                int fila = Integer.parseInt(partes[1]);
-                int columna = Integer.parseInt(partes[2]);
+                fila = Integer.parseInt(partes[1]);
+                columna = Integer.parseInt(partes[2]);
+                distancia = results.getCollision(i).getDistance();
+                break;
+            }
+        }
 
-                if (piezaSeleccionada == null) {
-                    seleccionarPieza(fila, columna);
-                } else {
-                    moverPieza(fila, columna);
-                }
+        // Si el clic cae sobre el cuerpo de una pieza, cuenta la casilla de esa pieza
+        // (antes se elegía la casilla que quedaba detrás de ella)
+        CollisionResults sobrePiezas = new CollisionResults();
+        nodoPiezasBlancas.collideWith(ray, sobrePiezas);
+        nodoPiezasNegras.collideWith(ray, sobrePiezas);
+        if (sobrePiezas.size() > 0 && sobrePiezas.getClosestCollision().getDistance() < distancia) {
+            int[] casilla = casillaDePieza(sobrePiezas.getClosestCollision().getGeometry());
+            if (casilla != null) {
+                fila = casilla[0];
+                columna = casilla[1];
+            }
+        }
+        if (fila < 0) {
+            return;
+        }
+
+        if (piezaSeleccionada == null) {
+            seleccionarPieza(fila, columna);
+        } else if (fila == filaOrigen && columna == columnaOrigen) {
+            // Clic sobre la pieza ya seleccionada: se suelta
+            limpiarCasillasResaltadas();
+            piezaSeleccionada = null;
+        } else {
+            Pieza destino = estadoTablero[fila][columna];
+            if (destino != null && destino.esBlanca() == turnoBlancas) {
+                // Clic sobre otra pieza propia: se cambia la selección directamente
+                limpiarCasillasResaltadas();
+                piezaSeleccionada = null;
+                seleccionarPieza(fila, columna);
+            } else {
+                moverPieza(fila, columna);
             }
         }
     }
@@ -1210,10 +941,8 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
         filaOrigen = fila;
         columnaOrigen = columna;
 
-        Geometry casilla = casillas[fila][columna];
-        casilla.setMaterial(materialCasillaSeleccionada);
-
         resaltarMovimientosPosibles(fila, columna);
+        colocarMarcador(marcadorSeleccion, fila, columna, 0.0008f);
     }
 
     private void resaltarMovimientosPosibles(int fila, int columna) {
@@ -1249,40 +978,26 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
             estadoTablero[filaDestino][columnaDestino] = temp;
 
             if (!enJaque) {
-                Geometry casilla = casillas[filaDestino][columnaDestino];
-                casilla.setMaterial(materialMovimientoPosible);
-                casillasResaltadas.add(casilla);
+                // Captura (incluida al paso: peón que cambia de columna hacia una casilla vacía)
+                boolean captura = temp != null
+                        || (pieza.getTipo().equals("peon") && columnaDestino != columna);
+                Geometry marcador = new Geometry("marcador_mov", captura ? mallaAnillo : mallaPunto);
+                marcador.setMaterial(captura ? materialAnillo : materialPunto);
+                prepararMarcador(marcador);
+                colocarMarcador(marcador, filaDestino, columnaDestino, 0.0012f);
+                marcadoresMovimiento.add(marcador);
             }
         }
     }
 
+    /** Quita la selección y los marcadores de jugadas posibles. */
     private void limpiarCasillasResaltadas() {
-        for (Geometry casilla : casillasResaltadas) {
-            ColorRGBA colorOriginal = casilla.getUserData("colorOriginal");
-            if (colorOriginal != null) {
-                Material mat = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-                mat.setBoolean("UseMaterialColors", true);
-                mat.setColor("Diffuse", colorOriginal);
-                mat.setColor("Ambient", colorOriginal);
-                mat.setColor("Specular", new ColorRGBA(1f, 1f, 1f, 1f));
-                mat.setFloat("Shininess", 64f);
-                casilla.setMaterial(mat);
-            }
+        for (Geometry marcador : marcadoresMovimiento) {
+            marcador.removeFromParent();
         }
-        casillasResaltadas.clear();
-
-        if (filaOrigen >= 0 && columnaOrigen >= 0) {
-            Geometry casillaOrigen = casillas[filaOrigen][columnaOrigen];
-            ColorRGBA colorOriginal = casillaOrigen.getUserData("colorOriginal");
-            if (colorOriginal != null) {
-                Material mat = new Material(assetManager, "Common/MatDefs/Light/Lighting.j3md");
-                mat.setBoolean("UseMaterialColors", true);
-                mat.setColor("Diffuse", colorOriginal);
-                mat.setColor("Ambient", colorOriginal);
-                mat.setColor("Specular", new ColorRGBA(1f, 1f, 1f, 1f));
-                mat.setFloat("Shininess", 64f);
-                casillaOrigen.setMaterial(mat);
-            }
+        marcadoresMovimiento.clear();
+        if (marcadorSeleccion != null) {
+            marcadorSeleccion.removeFromParent();
         }
     }
 
@@ -1348,6 +1063,14 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
             piezaSeleccionada = null;
             return;
         }
+
+        // Datos de la jugada para que la IA aprenda de los movimientos del humano
+        final boolean esJugadaIA = aiMoving;
+        final String fenAntesDeMover = playingAgainstAI ? generarFENCompleto() : null;
+        final int filaOrigenJugada = filaOrigen;
+        final int columnaOrigenJugada = columnaOrigen;
+        ultimaJugadaDesde = new int[]{filaOrigen, columnaOrigen};
+        ultimaJugadaHasta = new int[]{filaDestino, columnaDestino};
 
         Pieza piezaCapturada = estadoTablero[filaDestino][columnaDestino];
         lastMoveWasCapture = (piezaCapturada != null);
@@ -1429,12 +1152,12 @@ if (piezaMovida.getTipo().equals("peon")) {
         filaPeonPromocion = filaDestino;
         columnaPeonPromocion = columnaDestino;
         
-        if (overlayUI != null) {
+        {
             String color = piezaMovida.esBlanca() ? "blancas" : "negras";
             final boolean esBlanca = piezaMovida.esBlanca();
-            
-            javax.swing.SwingUtilities.invokeLater(() -> {
-                overlayUI.mostrarMenuPromocionPeon(color, tipoPromocion -> {
+
+            {
+                java.util.function.Consumer<String> aplicarPromocion = (tipoPromocion -> {
                     // TERCERO: Eliminar el peón y crear la nueva pieza
                     Pieza peonAPromover = estadoTablero[filaPeonPromocion][columnaPeonPromocion];
                     
@@ -1488,8 +1211,14 @@ if (piezaMovida.getTipo().equals("peon")) {
                     
                     ultimaJugada = convertirNotacionAjedrez(filaOrigen, columnaOrigen) + "-" + 
                                   convertirNotacionAjedrez(filaPeonPromocion, columnaPeonPromocion) + 
-                                  "=" + tipoPromocion.toUpperCase().charAt(0);
-                    
+                                  "=" + letraPieza(tipoPromocion);
+                    historialJugadas.add(ultimaJugada);
+
+                    if (!esJugadaIA) {
+                        registrarJugadaHumana(fenAntesDeMover, filaOrigenJugada, columnaOrigenJugada,
+                                filaPeonPromocion, columnaPeonPromocion, tipoPromocion);
+                    }
+
                     // Verificar estado del juego y cambiar turno
                     verificarEstadoJuego();
                     turnoBlancas = !turnoBlancas;
@@ -1500,18 +1229,27 @@ if (piezaMovida.getTipo().equals("peon")) {
                         solicitarMovimientoIA();
                     }
                 });
-            });
+
+                if (esJugadaIA) {
+                    // La IA corona sin mostrar el menú: usa la pieza que eligió el servidor
+                    aplicarPromocion.accept(promocionIA != null ? promocionIA : "dama");
+                } else if (overlayUI != null) {
+                    javax.swing.SwingUtilities.invokeLater(() ->
+                        overlayUI.mostrarMenuPromocionPeon(color, aplicarPromocion));
+                }
+            }
         }
         return; // IMPORTANTE: Salir aquí para no ejecutar el código siguiente
     }
+} else {
+    // Solo se puede capturar al paso inmediatamente después del avance doble
+    puedeCapturarAlPaso = false;
+    ultimoMovimientoPeon = null;
 }
         estadoTablero[filaDestino][columnaDestino] = piezaMovida;
         estadoTablero[filaOrigen][columnaOrigen] = null;
 
-        piezaSeleccionada.setLocalTranslation(
-                (columnaDestino - 3.5f) * TAMANIO_CASILLA,
-                ALTURA_CASILLA,
-                (filaDestino - 3.5f) * TAMANIO_CASILLA);
+        deslizarPieza(piezaSeleccionada, filaDestino, columnaDestino, piezaMovida.getTipo().equals("caballo"));
 
         if (turnoBlancas) {
             movimientosBlancas++;
@@ -1519,11 +1257,24 @@ if (piezaMovida.getTipo().equals("peon")) {
             movimientosNegras++;
         }
 
-        ultimaJugada = convertirNotacionAjedrez(filaOrigen, columnaOrigen) + "-" + 
-                      convertirNotacionAjedrez(filaDestino, columnaDestino);
+        boolean esEnroque = piezaMovida.getTipo().equals("rey") && Math.abs(columnaDestino - columnaOrigen) == 2;
+        if (esEnroque) {
+            ultimaJugada = columnaDestino > columnaOrigen ? "O-O" : "O-O-O";
+        } else {
+            ultimaJugada = letraPieza(piezaMovida.getTipo())
+                    + convertirNotacionAjedrez(filaOrigen, columnaOrigen)
+                    + (lastMoveWasCapture ? "x" : "-")
+                    + convertirNotacionAjedrez(filaDestino, columnaDestino);
+        }
+        historialJugadas.add(ultimaJugada);
 
         limpiarCasillasResaltadas();
         piezaSeleccionada = null;
+
+        if (!esJugadaIA) {
+            registrarJugadaHumana(fenAntesDeMover, filaOrigenJugada, columnaOrigenJugada,
+                    filaDestino, columnaDestino, null);
+        }
 
         if (!esperandoPromocion) {
                 verificarEstadoJuego();
@@ -1550,10 +1301,19 @@ if (piezaMovida.getTipo().equals("peon")) {
             estadoTablero[fila][nuevaColumnaTorre] = torre;
             estadoTablero[fila][columnaTorre] = null;
 
-            torre.getNodo().setLocalTranslation(
-                    (nuevaColumnaTorre - 3.5f) * TAMANIO_CASILLA,
-                    ALTURA_CASILLA,
-                    (fila - 3.5f) * TAMANIO_CASILLA);
+            deslizarPieza(torre.getNodo(), fila, nuevaColumnaTorre, true);   // la torre salta sobre el rey
+        }
+    }
+
+    /** Inicial de la pieza en notación española (el peón no lleva letra). */
+    private static String letraPieza(String tipo) {
+        switch (tipo) {
+            case "caballo": return "C";
+            case "alfil": return "A";
+            case "torre": return "T";
+            case "dama": return "D";
+            case "rey": return "R";
+            default: return "";
         }
     }
 
@@ -1728,6 +1488,73 @@ if (piezaMovida.getTipo().equals("peon")) {
             }
         }
         return fen.toString();
+    }
+
+    /**
+     * FEN completo (piezas, turno, enroques, al paso, contadores) para la IA.
+     * generarFEN() solo devuelve la colocación de piezas y se usa para detectar repeticiones.
+     */
+    private String generarFENCompleto() {
+        StringBuilder fen = new StringBuilder(generarFEN());
+        fen.append(turnoBlancas ? " w " : " b ");
+
+        StringBuilder enroques = new StringBuilder();
+        if (!reyBlancoMovido && esPieza(7, 4, "rey", true)) {
+            if (!torreBlancaDerMovida && esPieza(7, 7, "torre", true)) enroques.append('K');
+            if (!torreBlancaIzqMovida && esPieza(7, 0, "torre", true)) enroques.append('Q');
+        }
+        if (!reyNegroMovido && esPieza(0, 4, "rey", false)) {
+            if (!torreNegraDerMovida && esPieza(0, 7, "torre", false)) enroques.append('k');
+            if (!torreNegraIzqMovida && esPieza(0, 0, "torre", false)) enroques.append('q');
+        }
+        fen.append(enroques.length() > 0 ? enroques : "-");
+
+        fen.append(' ');
+        if (puedeCapturarAlPaso && ultimoMovimientoPeon != null) {
+            int filaAlPaso = (ultimoMovimientoPeon[0] + ultimoMovimientoPeon[2]) / 2;
+            fen.append(convertirNotacionAjedrez(filaAlPaso, ultimoMovimientoPeon[1]));
+        } else {
+            fen.append('-');
+        }
+
+        fen.append(' ').append(halfMoveClock);
+        fen.append(' ').append(movimientosNegras + 1);
+        return fen.toString();
+    }
+
+    private boolean esPieza(int fila, int columna, String tipo, boolean blanca) {
+        Pieza pieza = estadoTablero[fila][columna];
+        return pieza != null && pieza.getTipo().equals(tipo) && pieza.esBlanca() == blanca;
+    }
+
+    /** Envía al servidor de IA una jugada del humano para que aprenda de ella. */
+    private void registrarJugadaHumana(String fenAntes, int filaDesde, int columnaDesde,
+                                       int filaHasta, int columnaHasta, String promocion) {
+        if (!playingAgainstAI || fenAntes == null || aiGameManager == null) return;
+        try {
+            String color = fenAntes.contains(" w ") ? "white" : "black";
+            aiGameManager.recordPlayerMove(fenAntes, filaDesde, columnaDesde, filaHasta, columnaHasta,
+                    color, promocion);
+        } catch (Exception e) {
+            System.err.println("No se pudo registrar la jugada: " + e.getMessage());
+        }
+    }
+
+    /** Avisa al servidor de IA de que la partida terminó (una sola vez por partida). */
+    private void notificarFinPartidaIA() {
+        if (finPartidaNotificado || !playingAgainstAI || aiGameManager == null) return;
+        finPartidaNotificado = true;
+        String resultado = "draw";
+        if ("BLANCAS".equals(nombreGanador)) resultado = "white";
+        else if ("NEGRAS".equals(nombreGanador)) resultado = "black";
+        final String resultadoFinal = resultado;
+        new Thread(() -> {
+            try {
+                aiGameManager.endGame(resultadoFinal);
+            } catch (Exception e) {
+                System.err.println("No se pudo notificar el fin de partida: " + e.getMessage());
+            }
+        }, "AI-EndGame-Thread").start();
     }
 
     private char getTipoFEN(String tipo) {
@@ -2081,7 +1908,7 @@ if (piezaMovida.getTipo().equals("peon")) {
                     return;
                 }
 
-                String fen = generarFEN();
+                String fen = generarFENCompleto();
                 List<AIGameManager.Move> legalMoves = generarMovimientosLegales();
                 
                 if (legalMoves.isEmpty()) {
@@ -2187,7 +2014,8 @@ if (piezaMovida.getTipo().equals("peon")) {
 
             aiMoving = true;
             movimientoEnProgreso = true;
-            
+            promocionIA = move.promotion;
+
             piezaSeleccionada = estadoTablero[fromRow][fromCol].getNodo();
             filaOrigen = fromRow;
             columnaOrigen = fromCol;
@@ -2229,10 +2057,22 @@ if (piezaMovida.getTipo().equals("peon")) {
         ultimoMovimientoPeon = null;
         puedeCapturarAlPaso = false;
         esperandoPromocion = false;
-        
+        deslizamientos.clear();
+        historialJugadas.clear();
+        ultimaJugadaDesde = null;
+        ultimaJugadaHasta = null;
+        piezaSeleccionada = null;
+        limpiarCasillasResaltadas();
+
         registrarPosicion();
         actualizarUIOverlay();
-        
+
+        // Nueva partida en el servidor de IA (la anterior, si no terminó, queda como abandonada)
+        finPartidaNotificado = false;
+        if (playingAgainstAI && aiGameManager != null && aiGameManager.isConnected()) {
+            aiGameManager.startNewGame(aiDifficulty, aiPlaysWhite);
+        }
+
         if (playingAgainstAI && aiPlaysWhite && turnoBlancas) {
             solicitarMovimientoIA();
         }
@@ -2241,37 +2081,68 @@ if (piezaMovida.getTipo().equals("peon")) {
     private void actualizarUIOverlay() {
         if (overlayUI == null) return;
 
+        // Los marcadores del tablero se tocan en el hilo de render
+        enqueue(this::actualizarMarcadoresEstado);
+
+        // Se copia el estado aquí para no leerlo desde el hilo de Swing mientras cambia
+        final boolean turno = turnoBlancas;
+        final String relojBlancas = formatearReloj(tiempoJugadorBlancas);
+        final String relojNegras = formatearReloj(tiempoJugadorNegras);
+        final List<String> capturadasPorBlancas = tiposDe(piezasNegrasCapturadas);
+        final List<String> capturadasPorNegras = tiposDe(piezasBlancasCapturadas);
+        final int ventaja = calcularVentajaMaterial();
+        final List<String> historial = new ArrayList<>(historialJugadas);
+        final String nombreBlancas = playingAgainstAI
+                ? (aiPlaysWhite ? "IA · " + aiDifficulty.getDisplayName() : playerName) : "Blancas";
+        final String nombreNegras = playingAgainstAI
+                ? (aiPlaysWhite ? playerName : "IA · " + aiDifficulty.getDisplayName()) : "Negras";
+        final boolean negrasAbajo = jugadorVistaDesdeNegras;
+
+        final String estado;
+        final boolean alerta;
+        if (juegoTerminado) {
+            alerta = true;
+            if (esJaqueMate) {
+                estado = "Jaque mate · ganan las " + nombreGanador.toLowerCase();
+            } else if (!nombreGanador.isEmpty()) {
+                estado = "Tiempo agotado · ganan las " + nombreGanador.toLowerCase();
+            } else {
+                estado = "Tablas";
+            }
+        } else if (reyEnJaque) {
+            alerta = true;
+            estado = "¡Jaque a las " + (turno ? "blancas" : "negras") + "!";
+        } else if (playingAgainstAI && esTurnoIA()) {
+            alerta = false;
+            estado = "La IA está pensando…";
+        } else {
+            alerta = false;
+            estado = "Juegan las " + (turno ? "blancas" : "negras");
+        }
+
         javax.swing.SwingUtilities.invokeLater(() -> {
-            overlayUI.setTurno(turnoBlancas ? "BLANCAS" : "NEGRAS");
-
-            int minB = (int) (tiempoJugadorBlancas / 60);
-            int segB = (int) (tiempoJugadorBlancas % 60);
-            overlayUI.setBlancasTimer(String.format("%d:%02d", minB, segB));
-
-            int minN = (int) (tiempoJugadorNegras / 60);
-            int segN = (int) (tiempoJugadorNegras % 60);
-            overlayUI.setNegrasTimer(String.format("%d:%02d", minN, segN));
-
-            int capturadasB = piezasNegrasCapturadas.size();
-            int valorCapturadoB = calcularValorPiezas(piezasNegrasCapturadas);
-            String jaqueB = reyEnJaque && turnoBlancas ? "Sí" : "No";
-            overlayUI.setBlancasInfo(String.format("Movimientos: %d  Capturadas: %d (%d)  Jaque: %s",
-                movimientosBlancas, capturadasB, valorCapturadoB, jaqueB));
-
-            int capturadasN = piezasBlancasCapturadas.size();
-            int valorCapturadoN = calcularValorPiezas(piezasBlancasCapturadas);
-            String jaqueN = reyEnJaque && !turnoBlancas ? "Sí" : "No";
-            overlayUI.setNegrasInfo(String.format("Movimientos: %d  Capturadas: %d (%d)  Jaque: %s",
-                movimientosNegras, capturadasN, valorCapturadoN, jaqueN));
-
-            int ventaja = calcularVentajaMaterial();
-            String ventajaStr = ventaja > 0 ? "Blancas +" + ventaja :
-                               ventaja < 0 ? "Negras +" + Math.abs(ventaja) : "Igual";
-            overlayUI.setCapturadas(String.format("Piezas capturadas     Ultima: %s     MovB: %d     MovN: %d     Ventaja: %s",
-                ultimaJugada, movimientosBlancas, movimientosNegras, ventajaStr));
-
-            // El overlay ya está gestionado por el layout, no forzar repintado ni setBounds aquí
+            if (overlayUI == null) return;
+            overlayUI.setJugadores(nombreBlancas, nombreNegras, negrasAbajo);
+            overlayUI.setTurnoBlancas(turno, juegoTerminado);
+            overlayUI.setBlancasTimer(relojBlancas);
+            overlayUI.setNegrasTimer(relojNegras);
+            overlayUI.setCapturas(capturadasPorBlancas, capturadasPorNegras, ventaja);
+            overlayUI.setEstado(estado, alerta);
+            overlayUI.setHistorial(historial);
         });
+    }
+
+    private static String formatearReloj(float segundos) {
+        int total = Math.max(0, (int) segundos);
+        return String.format("%d:%02d", total / 60, total % 60);
+    }
+
+    private static List<String> tiposDe(List<Pieza> piezas) {
+        List<String> tipos = new ArrayList<>(piezas.size());
+        for (Pieza pieza : piezas) {
+            tipos.add(pieza.getTipo());
+        }
+        return tipos;
     }
 
     private int calcularValorPiezas(List<Pieza> piezas) {
@@ -2305,6 +2176,10 @@ if (piezaMovida.getTipo().equals("peon")) {
 
     @Override
     public void simpleUpdate(float tpf) {
+        actualizarDeslizamientos(tpf);
+        if (juegoTerminado && !finPartidaNotificado && !esperandoPromocion) {
+            notificarFinPartidaIA();
+        }
         if (cronometroActivo && !juegoTerminado) {
                 boolean actualizar = false;
                 if (turnoBlancas) {
@@ -2352,6 +2227,7 @@ if (piezaMovida.getTipo().equals("peon")) {
                 Quaternion rotActual = new Quaternion();
                 rotActual.slerp(rotacionInicial, rotacionFinal, alpha);
                 nodoRaiz.setLocalRotation(rotActual);
+                actualizarOrientacionEtiquetas();
                 if (alpha >= 1.0f) {
                     rotandoTablero = false;
                 }

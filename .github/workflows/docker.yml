@@ -1,0 +1,82 @@
+# Construye la imagen de Docker y comprueba que el juego, la IA y PostgreSQL arrancan.
+# Deja como artefacto capturas del menú y del tablero 3D dentro del contenedor.
+name: Docker
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construir la imagen
+        run: docker compose build
+
+      - name: Arrancar juego + IA + PostgreSQL
+        run: docker compose up -d
+
+      - name: Esperar a que el servidor de IA y el menú estén listos
+        run: |
+          for i in $(seq 1 120); do
+            docker logs ajedrez-ia 2>&1 | grep -q "listo: abre" && break
+            sleep 2
+          done
+          docker logs ajedrez-ia 2>&1 | grep -q "listo: abre" || { docker logs ajedrez-ia; exit 1; }
+          sleep 25
+
+      - name: Pedir una jugada a la IA por el socket
+        run: |
+          docker exec -i ajedrez-ia .venv/bin/python - <<'EOF'
+          import json, socket
+          s = socket.create_connection(("127.0.0.1", 5555), timeout=60)
+          f = s.makefile("rw", encoding="utf-8")
+          for nivel in ("easy", "medium", "hard", "very_hard", "legendary", "extreme"):
+              f.write(json.dumps({"command": "get_move", "difficulty": nivel,
+                                  "board_state": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"}) + "\n")
+              f.flush()
+              r = json.loads(f.readline())
+              print(nivel, r.get("status"), r.get("uci"))
+              assert r["status"] == "ok", r
+          EOF
+
+      - name: Comprobar PostgreSQL y noVNC
+        run: |
+          docker exec ajedrez-ia grep -q "Registro en PostgreSQL" logs/ai_server.log
+          curl -fsS http://localhost:6080/vnc.html -o /dev/null
+          echo "noVNC responde en el puerto 6080"
+
+      - name: Capturas del menú y del tablero 3D
+        run: |
+          command -v convert >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick; }
+          docker exec ajedrez-ia sh -c 'apt-get update -qq && apt-get install -y -qq xdotool >/dev/null'
+          captura() {
+            docker exec ajedrez-ia sh -c "xwd -root -silent -display :1 > /tmp/$1.xwd"
+            docker cp ajedrez-ia:/tmp/$1.xwd . && convert $1.xwd $1.png
+          }
+          captura menu
+          # Enter = botón "Jugar" del menú
+          docker exec ajedrez-ia sh -c 'xdotool search --onlyvisible --class java windowactivate --sync 2>/dev/null; xdotool key Return'
+          sleep 40
+          captura tablero
+          docker exec ajedrez-ia sh -c 'ps aux | grep -c "[A]jedrez_IA.jar"'
+
+      - name: Registros
+        if: always()
+        run: |
+          docker compose logs --no-color > compose.log 2>&1 || true
+          docker exec ajedrez-ia cat logs/ai_server.log > ai_server.log 2>&1 || true
+          tail -n 80 compose.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-y-registros
+          path: |
+            *.png
+            *.log

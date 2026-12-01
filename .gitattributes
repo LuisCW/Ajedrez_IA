@@ -1,0 +1,8 @@
+# Los scripts de shell deben tener finales de línea LF o fallan dentro de Docker
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.bat text eol=crlf
+*.pt binary
+*.npz binary
+*.docx binary
+*.pdf binary

@@ -1,51 +1,47 @@
-# Instalador completo (muy pesado)
-Ajedrez_IA_Installer/
-Ajedrez_IA_Completo.zip
-
 # Compilación Java
 target/
 dependency-reduced-pom.xml
+# Bibliotecas nativas que JMonkeyEngine extrae al arrancar
+*.dll
+*.so
+*.dylib
 
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
 .venv/
 venv/
-ENV/
-env/
+.pytest_cache/
 
-# Partidas guardadas
-games_data/*.json
-!games_data/.gitkeep
+# Credenciales de PostgreSQL
+.env
+
+# Datos de entrenamiento (se regeneran con prepare-data / db export); se sube solo el buffer de repetición
+data/*
+!data/replay.npz
+
+# Modelos: se sube solo el modelo base (r6). El resto son rondas, copias y lo aprendido en local
+models/*
+!models/chess_human_base.pt
+
+# Partidas y perfiles de los jugadores
+games_data/
 
 # Logs
 logs/
 *.log
 
-# IDEs
+# IDEs y sistema
 .idea/
 .vscode/
 *.iml
 .project
 .classpath
 .settings/
-
-# Sistema
+nbproject/private/
 .DS_Store
 Thumbs.db
 *.swp
-*.swo
 *~
-
-# Checkpoints de modelos durante entrenamiento
-model_checkpoints/
-
-# Archivos temporales
 *.tmp
 *.bak
-*.backup
-
-# AWS
-.aws/
-*.pem

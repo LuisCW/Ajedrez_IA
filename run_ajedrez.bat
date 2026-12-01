@@ -1,6 +1,6 @@
 @echo off
 echo ========================================
-echo   Ajedrez 3D con IA (TensorFlow)
+echo   Ajedrez 3D con IA (PyTorch)
 echo ========================================
 echo.
 echo Iniciando servidor IA Python...
@@ -9,10 +9,10 @@ echo.
 cd /d "%~dp0"
 
 REM Activar entorno virtual y arrancar servidor en background
-start /B cmd /c ".venv\Scripts\activate && python main_ai.py server"
+start /B cmd /c ".venv\Scripts\python.exe main_ai.py server > nul 2>&1"
 
-REM Esperar 3 segundos para que el servidor inicie
-timeout /t 3 /nobreak > nul
+REM Esperar a que el servidor cargue PyTorch y el modelo
+timeout /t 8 /nobreak > nul
 
 echo.
 echo Servidor IA iniciado!

@@ -35,11 +35,10 @@ public class AIClientHybrid {
     private String mode; // "socket" o "lambda"
     private String host;
     private int port;
-    private Process pythonServerProcess; // Proceso del servidor Python
-    
+    private static Process pythonServerProcess; // Proceso del servidor Python (compartido entre partidas)
+
     public AIClientHybrid() {
         this.connected = false;
-        this.pythonServerProcess = null;
         loadConfig();
     }
     
@@ -146,9 +145,8 @@ public class AIClientHybrid {
             
             // Intentar iniciar el servidor Python
             if (startPythonServer()) {
-                // Esperar a que el servidor esté listo (TensorFlow puede tardar hasta 30s en cargar)
+                // Esperar a que el servidor esté listo (cargar PyTorch y el modelo tarda unos segundos)
                 System.out.println("   Esperando que el servidor inicie...");
-                System.out.println("   (Puede tardar hasta 30 segundos debido a la carga de TensorFlow)");
                 
                 for (int i = 0; i < 30; i++) {
                     try {
@@ -218,17 +216,28 @@ public class AIClientHybrid {
             ProcessBuilder pb = new ProcessBuilder(pythonCmd, "main_ai.py", "server");
             pb.directory(new File(workingDir));
             pb.redirectErrorStream(true);
-            
+            // La salida va a un archivo: si nadie la lee, el proceso Python se bloquearía al llenarse el búfer
+            File logDir = new File(workingDir, "logs");
+            logDir.mkdirs();
+            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir, "ai_server_console.log")));
+
             // Iniciar el proceso
             pythonServerProcess = pb.start();
-            
+
             System.out.println("✓ Servidor Python iniciado (PID: " + pythonServerProcess.pid() + ")");
-            
-            // Agregar shutdown hook para cerrar el servidor cuando se cierra el juego
+
+            // Al cerrar el juego se pide al servidor que termine de aprender de la última partida y salga
+            final String shutdownHost = host;
+            final int shutdownPort = port;
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 if (pythonServerProcess != null && pythonServerProcess.isAlive()) {
                     System.out.println("Cerrando servidor Python...");
-                    pythonServerProcess.destroy();
+                    try (Socket s = new Socket(shutdownHost, shutdownPort);
+                         PrintWriter w = new PrintWriter(s.getOutputStream(), true)) {
+                        w.println("{\"command\":\"shutdown\"}");
+                    } catch (IOException e) {
+                        pythonServerProcess.destroy();
+                    }
                 }
             }));
             
@@ -244,12 +253,14 @@ public class AIClientHybrid {
      */
     private String findPythonCommand() {
         // Lista de comandos Python comunes
+        // El entorno virtual del proyecto va primero: es el que tiene PyTorch instalado
         String[] pythonCommands = {
+            ".venv\\Scripts\\python.exe",  // Virtual environment local (Windows)
+            ".venv/bin/python",            // Virtual environment local (Linux/Mac)
+            "python\\python.exe",          // Python embebido (para distribución)
             "python",      // Python en PATH
             "python3",     // Python 3 en Linux/Mac
-            "py",          // Python Launcher en Windows
-            ".venv\\Scripts\\python.exe",  // Virtual environment local
-            "python\\python.exe"  // Python embebido (para distribución)
+            "py"           // Python Launcher en Windows
         };
         
         for (String cmd : pythonCommands) {
@@ -303,8 +314,9 @@ public class AIClientHybrid {
             request.put("board_state", boardState);
             request.put("legal_moves", legalMoves);
             request.put("difficulty", difficulty);
-            request.put("is_white_turn", true); // Lambda lo necesita
-            
+            // El turno real va en el FEN; este campo solo lo usan servidores antiguos
+            request.put("is_white_turn", boardState == null || !boardState.contains(" b "));
+
             JSONObject response = sendRequest(request);
             
             if (response != null && response.getString("status").equals("ok")) {
@@ -316,8 +328,9 @@ public class AIClientHybrid {
                 int[] to = new int[]{toArr.getInt(0), toArr.getInt(1)};
                 double evaluation = response.getDouble("evaluation");
                 double confidence = response.optDouble("confidence", 0.5);
-                
-                return new AIMove(from, to, evaluation, confidence);
+                String promotion = response.isNull("promotion") ? null : response.optString("promotion", null);
+
+                return new AIMove(from, to, evaluation, confidence, promotion);
             } else {
                 System.err.println("Error de IA: " + (response != null ? response.getString("message") : "Sin respuesta"));
                 return null;
@@ -356,6 +369,15 @@ public class AIClientHybrid {
      * Guarda un movimiento del humano para entrenamiento
      */
     public void recordHumanMove(String boardState, int[] from, int[] to, String playerColor) {
+        recordHumanMove(boardState, from, to, playerColor, null);
+    }
+
+    /**
+     * Guarda un movimiento del humano para entrenamiento
+     * @param boardState FEN completo de la posición antes de mover
+     * @param promotion pieza de promoción ("dama", "torre", "alfil", "caballo") o null
+     */
+    public void recordHumanMove(String boardState, int[] from, int[] to, String playerColor, String promotion) {
         if (!connected || "lambda".equals(mode)) return; // Lambda no graba por ahora
         
         try {
@@ -374,7 +396,10 @@ public class AIClientHybrid {
             request.put("from", fromArr);
             request.put("to", toArr);
             request.put("color", playerColor);
-            
+            if (promotion != null) {
+                request.put("promotion", promotion);
+            }
+
             sendRequest(request);
         } catch (Exception e) {
             System.err.println("Error grabando movimiento: " + e.getMessage());
@@ -492,7 +517,7 @@ public class AIClientHybrid {
     /**
      * Envía petición Socket
      */
-    private JSONObject sendSocketRequest(JSONObject request) throws Exception {
+    private synchronized JSONObject sendSocketRequest(JSONObject request) throws Exception {
         try {
             String requestStr = request.toString();
             out.println(requestStr);
@@ -547,12 +572,19 @@ public class AIClientHybrid {
         public final int[] to;
         public final double evaluation;
         public final double confidence;
-        
+        /** Pieza elegida al coronar ("dama", "torre", "alfil", "caballo") o null */
+        public final String promotion;
+
         public AIMove(int[] from, int[] to, double evaluation, double confidence) {
+            this(from, to, evaluation, confidence, null);
+        }
+
+        public AIMove(int[] from, int[] to, double evaluation, double confidence, String promotion) {
             this.from = from;
             this.to = to;
             this.evaluation = evaluation;
             this.confidence = confidence;
+            this.promotion = promotion;
         }
         
         @Override
