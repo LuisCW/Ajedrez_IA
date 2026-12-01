@@ -304,6 +304,9 @@ public class TableroAjedrez3D extends SimpleApplication implements ActionListene
     settings.setFullscreen(false);
     settings.setSamples(MUESTRAS_ANTIALIAS);   // suaviza los bordes dentados (-Dajedrez.msaa=0 lo desactiva)
     settings.setFrameRate(FPS_MAXIMOS);
+    if (!Boolean.parseBoolean(System.getProperty("ajedrez.audio", "true"))) {
+        settings.setAudioRenderer(null);   // el juego no usa sonido; en Docker no hay tarjeta de audio
+    }
     settings.setSettingsDialogImage(null);
     settings.setUseInput(true);
     setSettings(settings);

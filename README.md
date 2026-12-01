@@ -108,7 +108,7 @@ Cuando aparezca `Ajedrez 3D con IA listo: abre http://localhost:6080`, abre **<h
 | `RESOLUCION` | `1600x900` | Tamaño del escritorio virtual |
 | `VNC_PASSWORD` | *(vacía)* | Contraseña para noVNC/VNC. Los puertos solo escuchan en `127.0.0.1` |
 | `POSTGRES_PASSWORD` | `ajedrez` | Contraseña de la base de datos interna (no se expone fuera de Docker) |
-| `JAVA_OPTS` | `-Dajedrez.msaa=0 -Dajedrez.fps=30` | Opciones del juego (antialiasing y tope de imágenes por segundo) |
+| `JAVA_OPTS` | `-Dajedrez.msaa=0 -Dajedrez.fps=30 -Dajedrez.audio=false` | Opciones del juego (antialiasing, tope de imágenes por segundo, audio) |
 
 > **Rendimiento.** Dentro de Docker no hay tarjeta gráfica: el 3D se dibuja por software (Mesa). Es suficiente para jugar al ajedrez, pero se ve más fluido ejecutándolo sin Docker. También puedes conectarte con cualquier cliente VNC a `localhost:5900`.
 

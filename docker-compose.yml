@@ -12,8 +12,8 @@ services:
       DATABASE_URL: postgresql://ajedrez:${POSTGRES_PASSWORD:-ajedrez}@db:5432/ajedrez_ia
       RESOLUCION: ${RESOLUCION:-1600x900}
       VNC_PASSWORD: ${VNC_PASSWORD:-}
-      # Dibujo por software: sin antialiasing y con tope de 30 imágenes por segundo
-      JAVA_OPTS: ${JAVA_OPTS:--Dajedrez.msaa=0 -Dajedrez.fps=30}
+      # Dibujo por software (sin antialiasing, tope de 30 imágenes por segundo) y sin audio
+      JAVA_OPTS: ${JAVA_OPTS:--Dajedrez.msaa=0 -Dajedrez.fps=30 -Dajedrez.audio=false}
     ports:
       - "127.0.0.1:6080:6080"   # navegador (noVNC)
       - "127.0.0.1:5900:5900"   # cliente VNC (opcional)
