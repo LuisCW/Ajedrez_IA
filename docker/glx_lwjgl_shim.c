@@ -24,6 +24,10 @@
 typedef struct _XDisplay Display;
 typedef void *GLXFBConfig;
 typedef void (*FuncPtr)(void);
+typedef GLXFBConfig *(*ChooseFn)(Display *, int, const int *, int *);
+typedef GLXFBConfig *(*GetConfigsFn)(Display *, int, int *);
+typedef int (*GetAttribFn)(Display *, GLXFBConfig, int, int *);
+typedef FuncPtr (*ProcAddressFn)(const unsigned char *);
 
 static void *libgl_real(void) {
     static void *handle;
@@ -47,10 +51,10 @@ static void *libgl_real(void) {
     if (!f_##nombre) f_##nombre = (tipo) dlsym(libgl_real(), #nombre)
 
 GLXFBConfig *glXChooseFBConfig(Display *dpy, int screen, const int *attribs, int *n) {
-    REAL(glXChooseFBConfig, GLXFBConfig *(*)(Display *, int, const int *, int *));
+    REAL(glXChooseFBConfig, ChooseFn);
     if (attribs && attribs[0] == GLX_FBCONFIG_ID && attribs[2] == 0) {
-        REAL(glXGetFBConfigs, GLXFBConfig *(*)(Display *, int, int *));
-        REAL(glXGetFBConfigAttrib, int (*)(Display *, GLXFBConfig, int, int *));
+        REAL(glXGetFBConfigs, GetConfigsFn);
+        REAL(glXGetFBConfigAttrib, GetAttribFn);
         int total = 0;
         GLXFBConfig *todas = f_glXGetFBConfigs(dpy, screen, &total);
         for (int i = 0; todas && i < total; i++) {
@@ -69,7 +73,7 @@ GLXFBConfig *glXChooseFBConfig(Display *dpy, int screen, const int *attribs, int
 }
 
 FuncPtr glXGetProcAddressARB(const unsigned char *nombre) {
-    REAL(glXGetProcAddressARB, FuncPtr (*)(const unsigned char *));
+    REAL(glXGetProcAddressARB, ProcAddressFn);
     if (strcmp((const char *) nombre, "glXChooseFBConfig") == 0) return (FuncPtr) glXChooseFBConfig;
     return f_glXGetProcAddressARB(nombre);
 }
